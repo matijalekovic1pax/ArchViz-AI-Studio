@@ -4108,7 +4108,10 @@ export function useGeneration(): UseGenerationReturn {
 
           // Retry logic: up to 3 retries per image
           const MAX_RETRIES = 3;
-          const REQUEST_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes timeout
+          // GPT Images renders the full 4K canvas (3840x2160 at high quality),
+          // which regularly takes several minutes; match the gateway's window.
+          const isOpenAIUpscale = effectiveImageGenerationModel === 'chatgpt-images-2-5';
+          const REQUEST_TIMEOUT_MS = isOpenAIUpscale ? 10 * 60 * 1000 : 2 * 60 * 1000;
           let upscaleSuccess = false;
           let lastError: Error | null = null;
 
@@ -4197,6 +4200,9 @@ export function useGeneration(): UseGenerationReturn {
                 throw error;
               }
               const isTimeout = lastError.message?.includes('timed out');
+              // An abandoned GPT Images request still finishes and bills; after
+              // a 10-minute timeout, retrying would only repeat the same cost.
+              if (isTimeout && isOpenAIUpscale) break;
               // If we have more retries left, wait before retrying
               // Shorter delay for timeouts since we already waited
               if (attempt < MAX_RETRIES) {
