@@ -875,13 +875,68 @@ const parseOpenAIAspectRatio = (aspectRatio: unknown): number => {
   return Math.min(3, Math.max(1 / 3, widthRaw / heightRaw));
 };
 
+/** Target pixel budget per requested output resolution (mirrors the gateway). */
+const OPENAI_IMAGE_PIXEL_BUDGETS: Record<string, number> = {
+  '1K': 1_048_576,
+  '2K': 3_686_400,
+  '4K': OPENAI_IMAGE_MAX_PIXELS,
+};
+
+/**
+ * Solves an exact WIDTHxHEIGHT for the requested aspect ratio and resolution.
+ *
+ * Requests with input images (upscale, renders from a source, edits) are built
+ * here as multipart and the gateway forwards this size untouched. This used to
+ * bucket every landscape ratio into 1536x1024 regardless of resolution, so a 4K
+ * upscale came back 1536x864 after the 16:9 crop. Must match
+ * normalizeOpenAISize in cloudflare-worker/worker.js.
+ */
 const normalizeOpenAISize = (aspectRatio: unknown, imageSize: unknown): string => {
   if (OPENAI_IMAGE_ALLOWED_SIZES.includes(imageSize as any)) return imageSize as string;
 
   const ratio = parseOpenAIAspectRatio(aspectRatio);
-  if (ratio > 1.05) return '1536x1024';
-  if (ratio < 0.95) return '1024x1536';
-  return '1024x1024';
+  const budget = OPENAI_IMAGE_PIXEL_BUDGETS[imageSize as string] || OPENAI_IMAGE_PIXEL_BUDGETS['2K'];
+  const round16 = (value: number) => Math.max(
+    OPENAI_IMAGE_SIZE_MULTIPLE,
+    Math.round(value / OPENAI_IMAGE_SIZE_MULTIPLE) * OPENAI_IMAGE_SIZE_MULTIPLE
+  );
+
+  let height = Math.sqrt(budget / ratio);
+  let width = height * ratio;
+
+  const edgeScale = OPENAI_IMAGE_MAX_EDGE / Math.max(width, height);
+  if (edgeScale < 1) { width *= edgeScale; height *= edgeScale; }
+
+  const area = width * height;
+  if (area > OPENAI_IMAGE_MAX_PIXELS) {
+    const scale = Math.sqrt(OPENAI_IMAGE_MAX_PIXELS / area);
+    width *= scale; height *= scale;
+  } else if (area < OPENAI_IMAGE_MIN_PIXELS) {
+    const scale = Math.sqrt(OPENAI_IMAGE_MIN_PIXELS / area);
+    width *= scale; height *= scale;
+  }
+
+  const baseWidth = round16(width);
+  const baseHeight = round16(height);
+  let best: { width: number; height: number; score: number } | null = null;
+  for (let dw = -4; dw <= 4; dw += 1) {
+    for (let dh = -4; dh <= 4; dh += 1) {
+      const candidateWidth = baseWidth + dw * OPENAI_IMAGE_SIZE_MULTIPLE;
+      const candidateHeight = baseHeight + dh * OPENAI_IMAGE_SIZE_MULTIPLE;
+      if (candidateWidth < OPENAI_IMAGE_SIZE_MULTIPLE || candidateHeight < OPENAI_IMAGE_SIZE_MULTIPLE) continue;
+      if (Math.max(candidateWidth, candidateHeight) > OPENAI_IMAGE_MAX_EDGE) continue;
+      if (Math.max(candidateWidth, candidateHeight) / Math.min(candidateWidth, candidateHeight) > 3) continue;
+      const pixels = candidateWidth * candidateHeight;
+      if (pixels < OPENAI_IMAGE_MIN_PIXELS || pixels > OPENAI_IMAGE_MAX_PIXELS) continue;
+
+      const ratioError = Math.abs(candidateWidth / candidateHeight - ratio) / ratio;
+      const areaError = Math.abs(pixels / Math.max(width * height, 1) - 1);
+      const score = ratioError * 1000 + areaError;
+      if (!best || score < best.score) best = { width: candidateWidth, height: candidateHeight, score };
+    }
+  }
+
+  return best ? `${best.width}x${best.height}` : '1024x1024';
 };
 
 const normalizeOpenAISizeOverride = (size: unknown): string | null => {
