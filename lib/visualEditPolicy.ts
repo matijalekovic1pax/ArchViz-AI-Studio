@@ -269,6 +269,7 @@ export const buildLocalizedVisualEditContract = ({
 
 const SELECTION_REQUIRED_TOOLS = new Set([
   'select',
+  'fill',
   'material',
   'object',
   'remove',

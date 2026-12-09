@@ -204,6 +204,40 @@ export type VisualSelectionShape =
   | { id: string; type: 'brush'; points: VisualSelectionPoint[]; brushSize: number }
   | { id: string; type: 'lasso'; points: VisualSelectionPoint[] };
 
+/** Visual Edit tools that only run on Nano Banana 3's hard-mask editing. */
+export type VisualNanoBanana3Tool = 'fill' | 'regions';
+export const VISUAL_NANO_BANANA_3_TOOLS: readonly VisualNanoBanana3Tool[] = ['fill', 'regions'];
+export const isVisualNanoBanana3Tool = (tool: string): tool is VisualNanoBanana3Tool =>
+  (VISUAL_NANO_BANANA_3_TOOLS as readonly string[]).includes(tool);
+
+export type VisualMaskPrecision = 'auto' | 'exact' | 'blend';
+
+export interface VisualEditVariant {
+  id: string;
+  url: string;
+}
+
+export interface VisualFillSettings {
+  prompt: string;
+  /** Candidates generated in parallel from the same selection, 1-4. */
+  variations: number;
+  precision: Exclude<VisualMaskPrecision, 'auto'>;
+  variants: VisualEditVariant[];
+  /** Canvas image the variants were generated from. */
+  variantsSource: string | null;
+}
+
+export interface VisualRegion {
+  id: string;
+  prompt: string;
+  shapes: VisualSelectionShape[];
+}
+
+export interface VisualRegionSettings {
+  regions: VisualRegion[];
+  precision: Exclude<VisualMaskPrecision, 'auto'>;
+}
+
 // Render 3D Panel Settings
 export interface Render3DLighting {
   sun: { enabled: boolean; azimuth: number; elevation: number; intensity: number; colorTemp: number };
@@ -483,7 +517,7 @@ export interface WorkflowSettings {
   };
 
   // 4. Visual Edit
-  activeTool: 'select' | 'material' | 'lighting' | 'object' | 'sky' | 'remove' | 'replace' | 'adjust' | 'extend' | 'background' | 'people';
+  activeTool: 'select' | 'material' | 'lighting' | 'object' | 'sky' | 'remove' | 'replace' | 'adjust' | 'extend' | 'background' | 'people' | VisualNanoBanana3Tool;
   /**
    * Model for the localized Visual Edit tools (every tool except Extend and
    * Adjust, which keep their own). GPT Images by default; Nano Banana 3 edits
@@ -491,6 +525,15 @@ export interface WorkflowSettings {
    */
   visualEditImageGenerationModel: ImageGenerationModel;
   visualPrompt: string; // The specific prompt for the active operation
+  /**
+   * How tightly a selection binds an edit. Auto keeps each tool's own choice
+   * (Background exact, the rest blended). Exact sends Nano Banana 3 an
+   * undilated hard mask; Blend lets the target finish slightly past the edge.
+   * Pixels outside the selection are always restored locally.
+   */
+  visualMaskPrecision: VisualMaskPrecision;
+  visualFill: VisualFillSettings;
+  visualRegions: VisualRegionSettings;
   visualReferenceImage: string | null;
   visualSelection: {
     mode: 'rect' | 'brush' | 'lasso' | 'ai' | 'erase' | 'adjust';

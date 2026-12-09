@@ -74,7 +74,7 @@ import {
   type VisualEditScope,
 } from '../lib/visualEditPolicy';
 import { nanoid } from 'nanoid';
-import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
+import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
 
 const TEXT_ONLY_MODES: GenerationMode[] = ['material-validation', 'document-translate', 'bilingual-contract', 'cv-convert'];
 const RENDER_FORMAT_MODES: GenerationMode[] = ['render-3d', 'render-cad', 'render-sketch'];
@@ -4418,6 +4418,178 @@ export function useGeneration(): UseGenerationReturn {
 
         upscaleBatchSnapshotRef.current = null;
         result = { text: null, images: imagesOut };
+      } else if (isVisualEditMode && isVisualNanoBanana3Tool(state.workflow.activeTool)) {
+        // Fill and Regions: Nano Banana 3 hard-mask edits. Every result is
+        // composited back through the user's own selection, so pixels outside
+        // it are restored from the source on every path.
+        updateProgress(8);
+        if (state.workflow.visualAutoSelecting) {
+          throw new Error('Wait for auto-selection to finish before applying the edit.');
+        }
+        const sourceImageUrl = state.uploadedImage;
+        if (!sourceImageUrl) {
+          throw new Error('No source image available for visual edit.');
+        }
+        const activeVisualTool = state.workflow.activeTool;
+        visualEditSession = {
+          sourceImageUrl,
+          activeTool: activeVisualTool,
+          visualSelections: state.workflow.visualSelections,
+        };
+        activeVisualEditSessionRef.current = visualEditSession;
+        assertVisualEditSessionCurrent();
+
+        const featherAmount = state.workflow.visualSelection.featherEnabled
+          ? state.workflow.visualSelection.featherAmount
+          : 0;
+        const referenceImage = await normalizeGatewayImageEditReference(
+          state.workflow.visualReferenceImage ? dataUrlToImageData(state.workflow.visualReferenceImage) : null
+        );
+        const referenceImages = referenceImage ? [referenceImage] : undefined;
+        let guidedFallbacks = 0;
+
+        // One masked edit of `baseUrl` inside `shapes`, returned at the full
+        // resolution of `baseUrl`.
+        const runMaskedEdit = async (
+          baseUrl: string,
+          shapes: VisualSelectionShape[],
+          prompt: string,
+          precision: 'exact' | 'blend',
+          label: string
+        ): Promise<GeneratedImage> => {
+          const snapshot = await renderVisualSelectionSnapshot(baseUrl, shapes);
+          if (!snapshot || !hasUsableVisualSelection(shapes)) {
+            throw new Error(`${label}: the selection is empty. Draw it again before applying.`);
+          }
+          const selectedMaskDataUrl = snapshot.canvas.toDataURL('image/png');
+          const maskForModel = precision === 'blend'
+            ? await createGuidanceMaskDataUrl(selectedMaskDataUrl, featherAmount)
+            : selectedMaskDataUrl;
+          const editableMask = dataUrlToImageData(await createEditableMaskDataUrl(maskForModel, false));
+          const sourceImage = dataUrlToImageData(baseUrl);
+          if (!sourceImage || !editableMask) {
+            throw new Error(`${label}: failed to prepare the image and mask.`);
+          }
+          const response = await runImageGeneration(
+            'nano banana 3 masked edit',
+            prompt,
+            [sourceImage],
+            (promptForAttempt) => service.editImage({
+              sourceImage,
+              maskImage: editableMask,
+              maskMode: precision === 'exact' ? 'strict' : 'guided',
+              referenceImages,
+              prompt: promptForAttempt,
+              editType: 'inpaint',
+              activeTool: 'select',
+              imageGenerationModel: 'nano-banana',
+              generationConfig: generationConfigWithAbort,
+            }),
+            prompt
+          );
+          const generated = pickFinalImage(response.images);
+          if (!generated) {
+            throw new Error(`${label}: Nano Banana 3 returned no image.`);
+          }
+          if (response.hardMaskApplied === false) guidedFallbacks += 1;
+          return compositeVisualEditResult(baseUrl, generated, selectedMaskDataUrl, false, {
+            seamless: precision === 'blend',
+            featherAmount,
+          });
+        };
+
+        if (activeVisualTool === 'fill') {
+          const fill = state.workflow.visualFill;
+          const prompt = fill.prompt.trim() || state.workflow.visualPrompt.trim();
+          if (!prompt) {
+            throw new Error('Describe what should fill the selected area.');
+          }
+          const shapes = state.workflow.visualSelections;
+          if (!hasUsableVisualSelection(shapes)) {
+            throw new Error('Select the area you want to fill before applying.');
+          }
+          const count = Math.max(1, Math.min(4, Math.round(fill.variations) || 1));
+          updateGenerationStage('aiLayer');
+          updateProgress(15);
+          let finished = 0;
+          // Variations run in parallel; one failing does not discard the rest.
+          const settled = await Promise.allSettled(
+            Array.from({ length: count }, (_, index) =>
+              runMaskedEdit(sourceImageUrl, shapes, prompt, fill.precision, count > 1 ? `Variation ${index + 1}` : 'Fill')
+                .then((image) => {
+                  finished += 1;
+                  updateProgress(15 + Math.round((finished / count) * 75));
+                  return image;
+                })
+            )
+          );
+          assertVisualEditSessionCurrent();
+          const images = settled
+            .filter((entry): entry is PromiseFulfilledResult<GeneratedImage> => entry.status === 'fulfilled')
+            .map((entry) => entry.value);
+          if (images.length === 0) {
+            const firstError = settled.find((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
+            throw firstError?.reason instanceof Error ? firstError.reason : new Error('Fill failed.');
+          }
+          dispatch({
+            type: 'UPDATE_WORKFLOW',
+            payload: {
+              visualFill: {
+                ...state.workflow.visualFill,
+                variants: count > 1 ? images.map((image) => ({ id: nanoid(), url: image.dataUrl })) : [],
+                variantsSource: count > 1 ? sourceImageUrl : null,
+              },
+            },
+          });
+          if (images.length < count) {
+            dispatch({
+              type: 'SET_APP_ALERT',
+              payload: { id: nanoid(), tone: 'warning', message: `${count - images.length} of ${count} variations failed; showing the rest.` },
+            });
+          }
+          result = { text: null, images: [images[0]] };
+        } else {
+          const settings = state.workflow.visualRegions;
+          const regions = settings.regions.filter((region) => region.prompt.trim() && hasUsableVisualSelection(region.shapes));
+          if (regions.length === 0) {
+            throw new Error('Add at least one region with a selection and an instruction.');
+          }
+          let currentUrl = sourceImageUrl;
+          let latest: GeneratedImage | null = null;
+          // One mask per request: each region is a separate hard-mask edit on
+          // the previous full-resolution result.
+          for (let index = 0; index < regions.length; index += 1) {
+            if (abortSignal.aborted) throw new DOMException('Request aborted', 'AbortError');
+            updateGenerationStage('aiLayer');
+            updateProgress(10 + Math.round((index / regions.length) * 80));
+            latest = await runMaskedEdit(
+              currentUrl,
+              regions[index].shapes,
+              regions[index].prompt.trim(),
+              settings.precision,
+              `Region ${index + 1}`
+            );
+            currentUrl = latest.dataUrl;
+          }
+          assertVisualEditSessionCurrent();
+          dispatch({
+            type: 'UPDATE_WORKFLOW',
+            payload: { visualRegions: { ...settings, regions: [] } },
+          });
+          result = { text: null, images: [latest!] };
+        }
+
+        if (guidedFallbacks > 0) {
+          dispatch({
+            type: 'SET_APP_ALERT',
+            payload: {
+              id: nanoid(),
+              tone: 'warning',
+              message: 'Nano Banana 3 did not accept the hard mask for this edit, so it ran with selection guidance. Pixels outside the selection were still restored from the original.',
+            },
+          });
+        }
+        updateProgress(92);
       } else if (isVisualEditMode) {
         updateProgress(10);
         if (abortSignal.aborted) {
@@ -4493,7 +4665,13 @@ export function useGeneration(): UseGenerationReturn {
         const selectedMaskDataUrl = selectionSnapshot && !willUseFullFrameOpenAIEdit
           ? selectionSnapshot.canvas.toDataURL('image/png')
           : null;
-        const maskMode = getVisualMaskMode(activeVisualTool, shouldUseSelectionMask, editOutsideSelection);
+        // The Exact / Blend control overrides each tool's default on Nano Banana 3.
+        const maskPrecision = state.workflow.visualMaskPrecision;
+        const maskMode = shouldUseSelectionMask &&
+          effectiveImageGenerationModel === 'nano-banana' &&
+          maskPrecision !== 'auto'
+          ? maskPrecision === 'exact' ? 'strict' : 'guided'
+          : getVisualMaskMode(activeVisualTool, shouldUseSelectionMask, editOutsideSelection);
         const effectiveFeatherAmount = state.workflow.visualSelection.featherEnabled
           ? state.workflow.visualSelection.featherAmount
           : 0;
@@ -4787,7 +4965,7 @@ export function useGeneration(): UseGenerationReturn {
                 const finalizedImages = await Promise.all(
                   editResult.images.map((image) =>
                     compositeVisualEditResult(sourceImageUrl!, image, selectedMaskDataUrl, editOutsideSelection, {
-                      seamless: !editOutsideSelection,
+                      seamless: !editOutsideSelection && maskMode !== 'strict',
                       featherAmount: effectiveFeatherAmount,
                     })
                   )

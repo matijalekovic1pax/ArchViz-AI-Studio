@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 
 import React, { createContext, useContext, useReducer, useEffect, useRef, PropsWithChildren } from 'react';
 import { readPersistedMode, persistMode } from './lib/sessionPrefs';
-import { AppState, Action, GeometryState, CameraState, LightingState, MaterialState, ContextState, OutputState, WorkflowSettings, CanvasState, VideoState, MaterialValidationState, Render3DSettings, DocumentTranslateState, BilingualContractState, CvConversionState, PdfCompressionState, HeadshotSettings, RenderGenerationMode, RENDER_GENERATION_MODES, DEFAULT_RENDER_GENERATION_MODE, Render3DSourceMode, RENDER3D_SOURCE_MODES, DEFAULT_RENDER3D_SOURCE_MODE, ImageGenerationModel, IMAGE_GENERATION_MODELS, DEFAULT_IMAGE_GENERATION_MODEL, LEGACY_IMAGE_GENERATION_MODEL_ALIASES, DEFAULT_DOCUMENT_TRANSLATION_MODEL, DEFAULT_CV_CONVERSION_MODEL, AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL } from './types';
+import { AppState, Action, GeometryState, CameraState, LightingState, MaterialState, ContextState, OutputState, WorkflowSettings, CanvasState, VideoState, MaterialValidationState, Render3DSettings, DocumentTranslateState, BilingualContractState, CvConversionState, PdfCompressionState, HeadshotSettings, RenderGenerationMode, RENDER_GENERATION_MODES, DEFAULT_RENDER_GENERATION_MODE, Render3DSourceMode, RENDER3D_SOURCE_MODES, DEFAULT_RENDER3D_SOURCE_MODE, ImageGenerationModel, IMAGE_GENERATION_MODELS, DEFAULT_IMAGE_GENERATION_MODEL, LEGACY_IMAGE_GENERATION_MODEL_ALIASES, DEFAULT_DOCUMENT_TRANSLATION_MODEL, DEFAULT_CV_CONVERSION_MODEL, AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool } from './types';
 import { generatePrompt } from './engine/promptEngine';
 
 type ArchwizTestAssetSummary = {
@@ -196,6 +196,11 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   upscaleMode: workflow.upscaleMode === 'ai-slop' ? 'ai-slop' : 'resolution',
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
   layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
+  visualMaskPrecision: workflow.visualMaskPrecision === 'exact' || workflow.visualMaskPrecision === 'blend'
+    ? workflow.visualMaskPrecision
+    : 'auto',
+  visualFill: { ...DEFAULT_VISUAL_FILL_SETTINGS, ...(workflow.visualFill || {}) },
+  visualRegions: { ...DEFAULT_VISUAL_REGION_SETTINGS, ...(workflow.visualRegions || {}) },
   // Projects saved before Visual Edit had a model choice were GPT-only.
   visualEditImageGenerationModel: workflow.visualEditImageGenerationModel
     ? normalizeImageGenerationModel(workflow.visualEditImageGenerationModel)
@@ -261,6 +266,19 @@ const clearVisualSelectionDerivedArtifacts = (workflow: WorkflowSettings): Workf
   visualAutoSelecting: false,
 });
 
+const DEFAULT_VISUAL_FILL_SETTINGS: WorkflowSettings['visualFill'] = {
+  prompt: '',
+  variations: 1,
+  precision: 'exact',
+  variants: [],
+  variantsSource: null,
+};
+
+const DEFAULT_VISUAL_REGION_SETTINGS: WorkflowSettings['visualRegions'] = {
+  regions: [],
+  precision: 'exact',
+};
+
 const DEFAULT_LAYER_EXTRACTION_SETTINGS: WorkflowSettings['layers'] = {
   operation: 'layers',
   layerCount: 4,
@@ -276,6 +294,9 @@ const shouldLockAiSlopModel = (mode: AppState['mode'], workflow: WorkflowSetting
 
 const getLockedImageGenerationModel = (mode: AppState['mode'], workflow: WorkflowSettings): ImageGenerationModel | null => {
   if (mode === 'visual-edit' && workflow.activeTool === 'adjust') return VISUAL_EDIT_IMAGE_MODEL;
+  // Fill and Regions are built on Nano Banana 3's hard mask. Locking here
+  // leaves the stored Visual Edit model choice untouched for the other tools.
+  if (mode === 'visual-edit' && isVisualNanoBanana3Tool(workflow.activeTool)) return 'nano-banana';
   if (mode === 'visual-edit' && workflow.activeTool !== 'extend') {
     return workflow.visualEditImageGenerationModel ?? VISUAL_EDIT_IMAGE_MODEL;
   }
@@ -625,6 +646,9 @@ const initialWorkflow: WorkflowSettings = {
   activeTool: 'select',
   visualEditImageGenerationModel: VISUAL_EDIT_IMAGE_MODEL,
   visualPrompt: '',
+  visualMaskPrecision: 'auto',
+  visualFill: DEFAULT_VISUAL_FILL_SETTINGS,
+  visualRegions: DEFAULT_VISUAL_REGION_SETTINGS,
   visualReferenceImage: null,
   visualSelection: {
     mode: 'rect',
@@ -1246,7 +1270,8 @@ function appReducer(state: AppState, action: Action): AppState {
       if (
         state.mode === 'visual-edit' &&
         state.workflow.activeTool !== 'extend' &&
-        state.workflow.activeTool !== 'adjust'
+        state.workflow.activeTool !== 'adjust' &&
+        !isVisualNanoBanana3Tool(state.workflow.activeTool)
       ) {
         const workflow = { ...state.workflow, visualEditImageGenerationModel: normalizeImageGenerationModel(action.payload) };
         return {

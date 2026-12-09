@@ -204,6 +204,11 @@ export interface GeminiResponse {
   images: GeneratedImage[];
   finishReason?: string;
   optimizedPrompt?: string;
+  /**
+   * Set by a masked Nano Banana 3 edit: true when the native hard mask was
+   * honoured, false when the request fell back to prompt-guided selection.
+   */
+  hardMaskApplied?: boolean;
 }
 
 export interface GeneratedImage {
@@ -1325,8 +1330,8 @@ export class GeminiService {
           } as InternalGeminiRequest);
           if (hardMaskResult.images.length > 0) {
             return optimizedEditPrompt !== adaptedEditPrompt
-              ? { ...hardMaskResult, optimizedPrompt: optimizedEditPrompt }
-              : hardMaskResult;
+              ? { ...hardMaskResult, optimizedPrompt: optimizedEditPrompt, hardMaskApplied: true }
+              : { ...hardMaskResult, hardMaskApplied: true };
           }
           console.warn('[Nano Banana 3] Hard-mask edit returned no image; retrying with selection guidance.');
         } catch (error) {
@@ -1334,6 +1339,15 @@ export class GeminiService {
           console.warn('[Nano Banana 3] Hard-mask edit was rejected; retrying with selection guidance.', error);
         }
       }
+      const guidedResult = await this.generate({
+        prompt: optimizedEditPrompt,
+        images,
+        imageGenerationModel: request.imageGenerationModel,
+        promptOptimized: optimizedEditPrompt !== adaptedEditPrompt,
+        skipPromptOptimization: true,
+        generationConfig: request.generationConfig
+      } as InternalGeminiRequest);
+      return { ...guidedResult, hardMaskApplied: false };
     }
 
     return this.generate({
