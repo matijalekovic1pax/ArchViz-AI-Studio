@@ -292,7 +292,17 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
 
   const confirmExportProject = () => {
     if (!canSaveProject) return;
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
+    // Fill variations and extracted layers are full-resolution throwaway
+    // results; leaving them out keeps saved projects small.
+    const projectState = {
+      ...state,
+      workflow: {
+        ...state.workflow,
+        visualFill: { ...state.workflow.visualFill, variants: [], variantsSource: null },
+        layers: { ...state.workflow.layers, results: [], resultsSource: null },
+      },
+    };
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(projectState));
     const downloadAnchorNode = document.createElement('a');
     downloadAnchorNode.setAttribute("href", dataStr);
     downloadAnchorNode.setAttribute("download", `${safeProjectName}.json`);

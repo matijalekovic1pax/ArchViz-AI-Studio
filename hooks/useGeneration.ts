@@ -2664,6 +2664,9 @@ export function useGeneration(): UseGenerationReturn {
       state.workflow.videoState
     );
     let visualEditSession: VisualEditGenerationSession | null = null;
+    // Workflow updates that must land only once the result is on the canvas,
+    // so an aborted run never discards queued work.
+    let afterVisualResultApplied: (() => void) | null = null;
     const assertVisualEditSessionCurrent = () => {
       if (!visualEditSession) return;
       const latest = latestStateRef.current;
@@ -4500,7 +4503,7 @@ export function useGeneration(): UseGenerationReturn {
 
         if (activeVisualTool === 'fill') {
           const fill = state.workflow.visualFill;
-          const prompt = fill.prompt.trim() || state.workflow.visualPrompt.trim();
+          const prompt = fill.prompt.trim();
           if (!prompt) {
             throw new Error('Describe what should fill the selected area.');
           }
@@ -4531,12 +4534,13 @@ export function useGeneration(): UseGenerationReturn {
             const firstError = settled.find((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
             throw firstError?.reason instanceof Error ? firstError.reason : new Error('Fill failed.');
           }
-          dispatch({
+          const variants = count > 1 ? images.map((image) => ({ id: nanoid(), url: image.dataUrl })) : [];
+          afterVisualResultApplied = () => dispatch({
             type: 'UPDATE_WORKFLOW',
             payload: {
               visualFill: {
-                ...state.workflow.visualFill,
-                variants: count > 1 ? images.map((image) => ({ id: nanoid(), url: image.dataUrl })) : [],
+                ...latestStateRef.current.workflow.visualFill,
+                variants,
                 variantsSource: count > 1 ? sourceImageUrl : null,
               },
             },
@@ -4556,25 +4560,46 @@ export function useGeneration(): UseGenerationReturn {
           }
           let currentUrl = sourceImageUrl;
           let latest: GeneratedImage | null = null;
+          let completed = 0;
           // One mask per request: each region is a separate hard-mask edit on
           // the previous full-resolution result.
           for (let index = 0; index < regions.length; index += 1) {
             if (abortSignal.aborted) throw new DOMException('Request aborted', 'AbortError');
             updateGenerationStage('aiLayer');
             updateProgress(10 + Math.round((index / regions.length) * 80));
-            latest = await runMaskedEdit(
-              currentUrl,
-              regions[index].shapes,
-              regions[index].prompt.trim(),
-              settings.precision,
-              `Region ${index + 1}`
-            );
+            try {
+              latest = await runMaskedEdit(
+                currentUrl,
+                regions[index].shapes,
+                regions[index].prompt.trim(),
+                settings.precision,
+                `Region ${index + 1}`
+              );
+            } catch (error) {
+              // Keep the regions already paid for: apply them and leave the
+              // rest queued. Aborts and a first-region failure still throw.
+              if (!latest || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+              const reason = error instanceof Error ? error.message : 'an error';
+              dispatch({
+                type: 'SET_APP_ALERT',
+                payload: {
+                  id: nanoid(),
+                  tone: 'warning',
+                  message: `Applied ${completed} of ${regions.length} regions. Region ${index + 1} failed (${reason}); the remaining regions are still queued.`,
+                },
+              });
+              break;
+            }
+            completed += 1;
             currentUrl = latest.dataUrl;
           }
           assertVisualEditSessionCurrent();
-          dispatch({
+          const remaining = regions.slice(completed);
+          afterVisualResultApplied = () => dispatch({
             type: 'UPDATE_WORKFLOW',
-            payload: { visualRegions: { ...settings, regions: [] } },
+            payload: {
+              visualRegions: { ...latestStateRef.current.workflow.visualRegions, regions: remaining },
+            },
           });
           result = { text: null, images: [latest!] };
         }
@@ -5334,6 +5359,7 @@ export function useGeneration(): UseGenerationReturn {
         const generatedImageUrl = pickFinalImage(result.images)?.dataUrl || result.images[0].dataUrl;
         assertVisualEditSessionCurrent();
         dispatch({ type: 'SET_IMAGE', payload: generatedImageUrl });
+        afterVisualResultApplied?.();
         dispatch({ type: 'SET_CANVAS_ZOOM', payload: 1 });
         dispatch({ type: 'SET_CANVAS_PAN', payload: { x: 0, y: 0 } });
         if (isVisualEditMode) {
