@@ -773,6 +773,12 @@ const getAssistantGenerationReadiness = (
       if (state.workflow.visualAutoSelecting) {
         return { ready: false, message: 'Wait for auto-selection to finish before applying this Visual Edit.' };
       }
+      if (state.workflow.activeTool === 'regions' && state.workflow.visualRegions.regions.length === 0) {
+        return { ready: false, message: 'Add at least one region (a selection plus an instruction) before applying Regions.' };
+      }
+      if (state.workflow.activeTool === 'fill' && !state.workflow.visualFill.prompt.trim() && !state.workflow.visualPrompt.trim()) {
+        return { ready: false, message: 'Describe what should fill the selection before applying Fill.' };
+      }
       if (shouldRequireManualVisualSelection(state)) {
         return { ready: false, message: 'Select the area manually with Rect, Brush, or Lasso before applying this Visual Edit.' };
       }

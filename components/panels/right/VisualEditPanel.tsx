@@ -9,6 +9,7 @@ import { isGatewayAuthenticated } from '../../../services/apiGateway';
 import { nanoid } from 'nanoid';
 import { MATERIAL_CATEGORIES, MATERIAL_SWATCHES, getMaterialById } from '../../../lib/materialCatalog';
 import { getVisualExtendCanvasLayout } from '../../../lib/visualExtend';
+import { hasUsableVisualSelection } from '../../../lib/visualEditPolicy';
 import {
   Image as ImageIcon,
   Palette,
@@ -68,6 +69,8 @@ import {
   ExternalLink,
   Upload,
   Eraser,
+  Plus,
+  Eye,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
@@ -1589,6 +1592,7 @@ export const VisualEditPanel = () => {
   const autoSelectionLocked = state.isGenerating || wf.visualAutoSelecting;
 
   const [showExamples, setShowExamples] = useState(false);
+  const [regionDraft, setRegionDraft] = useState('');
   const [materialQuery, setMaterialQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
   const [isMaterialBrowserOpen, setIsMaterialBrowserOpen] = useState(false);
@@ -2661,55 +2665,356 @@ export const VisualEditPanel = () => {
     updateAdjust({ exposure: -4, contrast: 30, highlights: -28, shadows: -10, whites: 12, blacks: -24, saturation: 8, clarity: 24, vignette: 20, grain: 8, dehaze: 12 });
   };
 
+  const renderSelectionDrawControls = (includeAuto: boolean) => (
+    <>
+      <SegmentedControl
+        value={wf.visualSelection.mode}
+        options={[
+          { label: 'Rect', value: 'rect' },
+          { label: 'Brush', value: 'brush' },
+          { label: 'Lasso', value: 'lasso' },
+          ...(includeAuto ? [{ label: 'Auto', value: 'ai' }] : []),
+          { label: 'Adjust', value: 'adjust' },
+        ]}
+        onChange={(value) => updateSelection({ mode: value })}
+      />
+      {wf.visualSelection.mode === 'adjust' && (
+        <div className="rounded-md border border-blue-200 bg-blue-50/80 px-3 py-2 text-[10px] leading-relaxed text-blue-700">
+          Drag a corner point to reshape. Drag an edge point to refine that edge, or drag between points to insert a new control point. Drag inside to move the whole selected shape.
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => updateSelection({ mode: 'erase' })}
+        className={cn(
+          'w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md border text-xs font-medium transition-colors',
+          wf.visualSelection.mode === 'erase'
+            ? 'bg-foreground text-background border-foreground shadow-sm'
+            : 'bg-surface-elevated border-border text-foreground-muted hover:text-foreground hover:border-foreground-muted'
+        )}
+      >
+        <Eraser size={14} />
+        Erase Traces
+      </button>
+
+      {(wf.visualSelection.mode === 'brush' || wf.visualSelection.mode === 'erase') && (
+        <div className="space-y-2">
+          <SliderControl
+            label="Brush Size"
+            value={wf.visualSelection.brushSize}
+            min={10}
+            max={100}
+            step={5}
+            unit="px"
+            onChange={(value) => updateSelection({ brushSize: value })}
+          />
+        </div>
+      )}
+    </>
+  );
+
+  const visualReferenceControls = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-medium text-foreground">Reference Image</label>
+        {wf.visualReferenceImage && (
+          <button
+            type="button"
+            onClick={handleRemoveVisualReference}
+            className="text-[10px] text-foreground-muted hover:text-rose-500 transition-colors"
+          >
+            Remove
+          </button>
+        )}
+      </div>
+      <input
+        ref={visualReferenceInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleVisualReferenceUpload}
+        className="hidden"
+      />
+      {wf.visualReferenceImage ? (
+        <div className="relative h-28 overflow-hidden rounded-lg border border-border bg-surface-sunken group">
+          <img
+            src={wf.visualReferenceImage}
+            alt="Edit reference"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
+            <span className="truncate text-[10px] font-semibold text-white">Reference attached</span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => visualReferenceInputRef.current?.click()}
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:bg-black/70"
+                title="Replace reference"
+              >
+                <Upload size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveVisualReference}
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:bg-rose-500"
+                title="Remove reference"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => visualReferenceInputRef.current?.click()}
+          className="flex h-24 w-full items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-surface-sunken/60 text-left transition-all hover:border-accent/60 hover:bg-surface-elevated"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated text-foreground-muted">
+            <ImageIcon size={18} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-foreground">Upload reference</span>
+            <span className="mt-1 block text-[10px] text-foreground-muted">Object, texture, material, or style</span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+
+  const updateFill = (updates: Partial<typeof wf.visualFill>) =>
+    updateWf({ visualFill: { ...wf.visualFill, ...updates } });
+  const updateRegions = (updates: Partial<typeof wf.visualRegions>) =>
+    updateWf({ visualRegions: { ...wf.visualRegions, ...updates } });
+  const hasCurrentSelection = hasUsableVisualSelection(wf.visualSelections);
+
+  const precisionOptions = [
+    { label: 'Exact', value: 'exact' },
+    { label: 'Blend', value: 'blend' },
+  ];
+  const precisionHelp = (precision: string) => precision === 'exact'
+    ? 'Exact: nothing outside the selection changes, and the edit stops at its edge.'
+    : 'Blend: the edit may finish a surface or object slightly past the edge, then is blended back in.';
+
+  // Tools whose selection becomes a Nano Banana 3 hard mask.
+  const usesNanoBananaMask = wf.visualEditImageGenerationModel === 'nano-banana' &&
+    ['select', 'material', 'lighting', 'object', 'people', 'sky', 'remove', 'background'].includes(tool);
+
+  const maskPrecisionControl = (
+    <div className="space-y-2 rounded-lg border border-border bg-surface-sunken/50 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium text-foreground">Selection edge</span>
+        <span className="text-[10px] text-foreground-muted">Nano Banana 3 hard mask</span>
+      </div>
+      <SegmentedControl
+        value={wf.visualMaskPrecision}
+        options={[{ label: 'Auto', value: 'auto' }, ...precisionOptions]}
+        onChange={(value) => updateWf({ visualMaskPrecision: value })}
+      />
+      <p className="text-[10px] leading-relaxed text-foreground-muted">
+        {wf.visualMaskPrecision === 'auto'
+          ? 'Auto: Background is exact, every other tool blends.'
+          : precisionHelp(wf.visualMaskPrecision)}
+      </p>
+    </div>
+  );
+
+  const fillVariantsVisible = wf.visualFill.variants.length > 1 && Boolean(state.uploadedImage) && (
+    state.uploadedImage === wf.visualFill.variantsSource ||
+    wf.visualFill.variants.some((variant) => variant.url === state.uploadedImage)
+  );
+
+  const handleAddRegion = () => {
+    const prompt = regionDraft.trim();
+    if (!prompt || !hasCurrentSelection) return;
+    updateWf({
+      visualRegions: {
+        ...wf.visualRegions,
+        regions: [
+          ...wf.visualRegions.regions,
+          { id: nanoid(), prompt, shapes: wf.visualSelections },
+        ],
+      },
+      visualSelections: [],
+      visualSelectionUndoStack: [...wf.visualSelectionUndoStack, wf.visualSelections],
+      visualSelectionRedoStack: [],
+    });
+    setRegionDraft('');
+  };
+
   const renderToolOptions = () => {
     switch (activeTool) {
+      case 'fill':
+        return (
+          <div className="space-y-4 animate-fade-in">
+            <SectionDesc>
+              Select an area and describe what goes there. Nano Banana 3 repaints only the selected pixels.
+            </SectionDesc>
+            {renderSelectionDrawControls(false)}
+
+            <div>
+              <label className="text-xs font-medium text-foreground mb-2 block">Fill with</label>
+              <textarea
+                value={wf.visualFill.prompt}
+                onChange={(event) => updateFill({ prompt: event.target.value })}
+                placeholder="e.g. a walnut sideboard with brass handles, matching the room's light"
+                className="w-full min-h-[88px] resize-none bg-surface-elevated border border-border rounded text-xs p-2 leading-relaxed focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Edge</label>
+              <SegmentedControl
+                value={wf.visualFill.precision}
+                options={precisionOptions}
+                onChange={(value) => updateFill({ precision: value })}
+              />
+              <p className="text-[10px] leading-relaxed text-foreground-muted">{precisionHelp(wf.visualFill.precision)}</p>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Variations</label>
+              <SegmentedControl
+                value={String(wf.visualFill.variations)}
+                options={['1', '2', '3', '4'].map((value) => ({ label: value, value }))}
+                onChange={(value) => updateFill({ variations: Number(value) })}
+              />
+              <p className="text-[10px] leading-relaxed text-foreground-muted">
+                Each variation is a separate Nano Banana 3 request, generated in parallel.
+              </p>
+            </div>
+
+            {visualReferenceControls}
+
+            {fillVariantsVisible && (
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-foreground block">Pick a variation</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {wf.visualFill.variants.map((variant, index) => {
+                    const active = state.uploadedImage === variant.url;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => dispatch({ type: 'SET_IMAGE', payload: variant.url })}
+                        className={cn(
+                          'relative overflow-hidden rounded-md border-2 transition-colors',
+                          active ? 'border-accent' : 'border-transparent hover:border-border'
+                        )}
+                        title={`Show variation ${index + 1} on the canvas`}
+                      >
+                        <img src={variant.url} alt={`Variation ${index + 1}`} className="aspect-video w-full object-cover" />
+                        <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                          {index + 1}
+                        </span>
+                        {active && (
+                          <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-white">
+                            <Check size={10} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      case 'regions':
+        return (
+          <div className="space-y-4 animate-fade-in">
+            <SectionDesc>
+              Queue several selections, each with its own instruction. They are applied in order, one Nano Banana 3 edit per region.
+            </SectionDesc>
+            {renderSelectionDrawControls(false)}
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Instruction for this selection</label>
+              <textarea
+                value={regionDraft}
+                onChange={(event) => setRegionDraft(event.target.value)}
+                placeholder="e.g. replace the floor with light oak planks"
+                className="w-full min-h-[72px] resize-none bg-surface-elevated border border-border rounded text-xs p-2 leading-relaxed focus:outline-none focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={handleAddRegion}
+                disabled={!hasCurrentSelection || !regionDraft.trim()}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-border bg-surface-elevated text-xs font-medium text-foreground transition-colors hover:border-foreground-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Plus size={14} />
+                Add region
+              </button>
+              {!hasCurrentSelection && (
+                <p className="text-[10px] text-foreground-muted">Draw a selection on the canvas first.</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-foreground">Queued regions</label>
+                {wf.visualRegions.regions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateRegions({ regions: [] })}
+                    className="text-[10px] text-foreground-muted hover:text-rose-500 transition-colors"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+              {wf.visualRegions.regions.length === 0 ? (
+                <p className="rounded-md border border-dashed border-border px-3 py-3 text-[10px] leading-relaxed text-foreground-muted">
+                  No regions yet. Select an area, write what should change there, then add it.
+                </p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {wf.visualRegions.regions.map((region, index) => (
+                    <li key={region.id} className="flex items-start gap-2 rounded-md border border-border bg-surface-elevated px-2 py-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[9px] font-bold text-background">
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[11px] leading-snug text-foreground">{region.prompt}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateWf({ visualSelections: region.shapes })}
+                        className="shrink-0 text-foreground-muted hover:text-foreground"
+                        title="Show this region's selection on the canvas"
+                      >
+                        <Eye size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateRegions({ regions: wf.visualRegions.regions.filter((item) => item.id !== region.id) })}
+                        className="shrink-0 text-foreground-muted hover:text-rose-500"
+                        title="Remove region"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Edge</label>
+              <SegmentedControl
+                value={wf.visualRegions.precision}
+                options={precisionOptions}
+                onChange={(value) => updateRegions({ precision: value })}
+              />
+              <p className="text-[10px] leading-relaxed text-foreground-muted">{precisionHelp(wf.visualRegions.precision)}</p>
+            </div>
+
+            {visualReferenceControls}
+          </div>
+        );
       case 'select':
         return (
           <div className="space-y-4 animate-fade-in">
             <SectionDesc>Select an area, then describe what you want to change.</SectionDesc>
-            <SegmentedControl
-              value={wf.visualSelection.mode}
-              options={[
-                { label: 'Rect', value: 'rect' },
-                { label: 'Brush', value: 'brush' },
-                { label: 'Lasso', value: 'lasso' },
-                { label: 'Auto', value: 'ai' },
-                { label: 'Adjust', value: 'adjust' },
-              ]}
-              onChange={(value) => updateSelection({ mode: value })}
-            />
-            {wf.visualSelection.mode === 'adjust' && (
-              <div className="rounded-md border border-blue-200 bg-blue-50/80 px-3 py-2 text-[10px] leading-relaxed text-blue-700">
-                Drag a corner point to reshape. Drag an edge point to refine that edge, or drag between points to insert a new control point. Drag inside to move the whole selected shape.
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => updateSelection({ mode: 'erase' })}
-              className={cn(
-                'w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md border text-xs font-medium transition-colors',
-                wf.visualSelection.mode === 'erase'
-                  ? 'bg-foreground text-background border-foreground shadow-sm'
-                  : 'bg-surface-elevated border-border text-foreground-muted hover:text-foreground hover:border-foreground-muted'
-              )}
-            >
-              <Eraser size={14} />
-              Erase Traces
-            </button>
-
-            {(wf.visualSelection.mode === 'brush' || wf.visualSelection.mode === 'erase') && (
-              <div className="space-y-2">
-                <SliderControl
-                  label="Brush Size"
-                  value={wf.visualSelection.brushSize}
-                  min={10}
-                  max={100}
-                  step={5}
-                  unit="px"
-                  onChange={(value) => updateSelection({ brushSize: value })}
-                />
-              </div>
-            )}
+            {renderSelectionDrawControls(true)}
 
             {wf.visualSelection.mode === 'ai' && (
               <div className="space-y-2">
@@ -2791,72 +3096,7 @@ export const VisualEditPanel = () => {
               )}
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-foreground">Reference Image</label>
-                {wf.visualReferenceImage && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveVisualReference}
-                    className="text-[10px] text-foreground-muted hover:text-rose-500 transition-colors"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-              <input
-                ref={visualReferenceInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleVisualReferenceUpload}
-                className="hidden"
-              />
-              {wf.visualReferenceImage ? (
-                <div className="relative h-28 overflow-hidden rounded-lg border border-border bg-surface-sunken group">
-                  <img
-                    src={wf.visualReferenceImage}
-                    alt="Edit reference"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
-                    <span className="truncate text-[10px] font-semibold text-white">Reference attached</span>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => visualReferenceInputRef.current?.click()}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:bg-black/70"
-                        title="Replace reference"
-                      >
-                        <Upload size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRemoveVisualReference}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:bg-rose-500"
-                        title="Remove reference"
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => visualReferenceInputRef.current?.click()}
-                  className="flex h-24 w-full items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-surface-sunken/60 text-left transition-all hover:border-accent/60 hover:bg-surface-elevated"
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated text-foreground-muted">
-                    <ImageIcon size={18} />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-foreground">Upload reference</span>
-                    <span className="mt-1 block text-[10px] text-foreground-muted">Object, texture, material, or style</span>
-                  </span>
-                </button>
-              )}
-            </div>
+            {visualReferenceControls}
 
           </div>
         );
@@ -4555,6 +4795,10 @@ export const VisualEditPanel = () => {
         return 'Extend';
       case 'background':
         return 'Background';
+      case 'fill':
+        return 'Fill';
+      case 'regions':
+        return 'Regions';
       default:
         return 'Tool';
     }
@@ -4567,6 +4811,7 @@ export const VisualEditPanel = () => {
           <Wrench size={16} className="text-accent" />
           <h3 className="text-sm font-bold text-foreground">{toolLabel} Settings</h3>
         </div>
+        {usesNanoBananaMask && maskPrecisionControl}
         {renderToolOptions()}
       </div>
 

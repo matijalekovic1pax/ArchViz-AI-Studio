@@ -694,9 +694,20 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   workflow('mpAnnotations.scaleBar', 'Scale bar', 'boolean', ['masterplan']),
 
   workflow('activeTool', 'Visual Edit tool', 'string', ['visual-edit'], {
-    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people'],
+    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people', 'fill', 'regions'],
   }),
   workflow('visualPrompt', 'Visual edit prompt', 'string', ['visual-edit']),
+  workflow('visualMaskPrecision', 'Selection edge on Nano Banana 3 (auto, exact or blend)', 'string', ['visual-edit'], {
+    values: ['auto', 'exact', 'blend'],
+  }),
+  workflow('visualFill.prompt', 'Fill tool instruction', 'string', ['visual-edit']),
+  workflow('visualFill.variations', 'Fill tool variation count', 'number', ['visual-edit'], { min: 1, max: 4 }),
+  workflow('visualFill.precision', 'Fill tool edge (exact or blend)', 'string', ['visual-edit'], {
+    values: ['exact', 'blend'],
+  }),
+  workflow('visualRegions.precision', 'Regions tool edge (exact or blend)', 'string', ['visual-edit'], {
+    values: ['exact', 'blend'],
+  }),
   workflow('visualSelection.mode', 'Selection mode', 'string', ['visual-edit'], {
     values: ['rect', 'brush', 'lasso', 'ai', 'erase', 'adjust'],
   }),

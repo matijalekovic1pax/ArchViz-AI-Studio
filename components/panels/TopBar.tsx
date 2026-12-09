@@ -13,7 +13,7 @@ import { MobilePanelType } from './mobile/MobilePanels';
 import { ClearCanvasConfirmDialog } from '../modals/ClearCanvasConfirmDialog';
 import { FeedbackReportDialog } from '../modals/FeedbackReportDialog';
 import { FeedbackAdminDashboard } from '../admin/FeedbackAdminDashboard';
-import { AI_SLOP_UPSCALE_IMAGE_MODEL, DEFAULT_IMAGE_GENERATION_MODEL, IMAGE_GENERATION_MODELS, VISUAL_EDIT_IMAGE_MODEL, type ImageGenerationModel } from '../../types';
+import { AI_SLOP_UPSCALE_IMAGE_MODEL, DEFAULT_IMAGE_GENERATION_MODEL, IMAGE_GENERATION_MODELS, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, type ImageGenerationModel } from '../../types';
 import { GENERATION_STAGE_LABEL_KEYS, getGenerationProgressPercent } from '../../lib/generationProgress';
 import { hasUsableVisualSelection, visualEditRequiresSelection } from '../../lib/visualEditPolicy';
 import { isMasterplanSiteContext } from '../../engine/promptEngine';
@@ -444,6 +444,11 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
   };
 
   const handleModelChange = (model: ImageGenerationModel) => {
+    // Fill and Regions only run on Nano Banana 3.
+    if (state.mode === 'visual-edit' && isVisualNanoBanana3Tool(state.workflow.activeTool)) {
+      setShowModelMenu(false);
+      return;
+    }
     if (state.mode === 'visual-edit' && state.workflow.activeTool === 'extend') {
       dispatch({
         type: 'UPDATE_WORKFLOW',
@@ -689,8 +694,11 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
 
   // Extend and Adjust each choose their own model; the other Visual Edit tools
   // share one choice, GPT Images by default.
+  const isNanoBananaVisualTool = state.mode === 'visual-edit' && isVisualNanoBanana3Tool(state.workflow.activeTool);
   const visualEditToolModel = state.mode === 'visual-edit'
-    ? state.workflow.activeTool === 'extend'
+    ? isNanoBananaVisualTool
+      ? 'nano-banana'
+      : state.workflow.activeTool === 'extend'
       ? state.workflow.visualExtend.imageGenerationModel
       : state.workflow.activeTool === 'adjust'
         ? state.workflow.visualAdjust.imageGenerationModel
@@ -705,7 +713,7 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
     : isAiSlopModelLocked
     ? AI_SLOP_UPSCALE_IMAGE_MODEL
     : state.imageGenerationModel || DEFAULT_IMAGE_GENERATION_MODEL;
-  const selectableImageGenerationModels: readonly ImageGenerationModel[] = state.mode === 'layers'
+  const selectableImageGenerationModels: readonly ImageGenerationModel[] = state.mode === 'layers' || isNanoBananaVisualTool
     ? ['nano-banana']
     : isVisualEditModelLocked
     ? [VISUAL_EDIT_IMAGE_MODEL]
