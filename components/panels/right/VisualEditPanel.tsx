@@ -4267,13 +4267,13 @@ export const VisualEditPanel = () => {
                 <SegmentedControl
                   value={wf.visualExtend.imageGenerationModel}
                   options={[
-                    { label: 'Nano Banana', value: 'nano-banana' },
+                    { label: 'Nano Banana 3', value: 'nano-banana' },
                     { label: 'GPT Images 2.5', value: 'chatgpt-images-2-5' },
                   ]}
                   onChange={(value) => updateExtend({ imageGenerationModel: value as ImageGenerationModel })}
                 />
                 <div className="mt-2 text-[10px] text-foreground-muted leading-relaxed">
-                  Nano Banana is available for natural scene continuation. GPT Images 2.5 remains available for precise masked outpainting.
+                  Nano Banana 3 continues the scene with a native hard mask, so the original pixels stay locked. GPT Images 2.5 remains available for precise masked outpainting.
                 </div>
               </div>
 

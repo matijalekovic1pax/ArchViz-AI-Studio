@@ -192,9 +192,16 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
           : isVideoMode
             ? !videoReady || !videoUnlocked
             : (!state.uploadedImage && !isMasterplanSiteContext(state)) || visualEditNeedsSelection || visualEditBusy;
-  const resolutionOptions: Array<{ value: '2k' | '4k'; label: string; title?: string }> = [
+  // Read straight from state: the active-model helpers are declared further down.
+  const resolutionModelIsNanoBanana3 = state.mode === 'visual-edit'
+    ? false
+    : state.imageGenerationModel === 'nano-banana';
+  const resolutionOptions: Array<{ value: '2k' | '4k' | '8k'; label: string; title?: string }> = [
     { value: '2k', label: '2K' },
     { value: '4k', label: '4K' },
+    ...(resolutionModelIsNanoBanana3
+      ? [{ value: '8k' as const, label: '8K', title: 'Nano Banana 3 only' }]
+      : []),
   ];
 
   const getSafeProjectName = (value: string) =>
@@ -207,7 +214,7 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
   const safeProjectName = getSafeProjectName(projectName);
   const canSaveProject = safeProjectName.length > 0;
 
-  const handleResolutionChange = (resolution: '2k' | '4k') => {
+  const handleResolutionChange = (resolution: '2k' | '4k' | '8k') => {
     if (resolution === state.output.resolution) return;
     dispatch({ type: 'UPDATE_OUTPUT', payload: { resolution } });
   };
@@ -464,7 +471,7 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
       return;
     }
     if (state.mode === 'visual-edit') {
-      dispatch({ type: 'SET_IMAGE_GENERATION_MODEL', payload: VISUAL_EDIT_IMAGE_MODEL });
+      dispatch({ type: 'UPDATE_WORKFLOW', payload: { visualEditImageGenerationModel: model } });
       setShowModelMenu(false);
       return;
     }
@@ -474,6 +481,10 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
       return;
     }
     dispatch({ type: 'SET_IMAGE_GENERATION_MODEL', payload: model });
+    // 8K is Nano Banana 3 only; keep the selection visible and honest.
+    if (model !== 'nano-banana' && state.output.resolution === '8k') {
+      dispatch({ type: 'UPDATE_OUTPUT', payload: { resolution: '4k' } });
+    }
     setShowModelMenu(false);
   };
 
@@ -676,16 +687,16 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
 
   const activeLanguage = (i18n.language || 'en').split('-')[0];
 
-  // Extend and Adjust each choose their own model; every other Visual Edit tool
-  // is fixed to the precision editing model.
+  // Extend and Adjust each choose their own model; the other Visual Edit tools
+  // share one choice, GPT Images by default.
   const visualEditToolModel = state.mode === 'visual-edit'
     ? state.workflow.activeTool === 'extend'
       ? state.workflow.visualExtend.imageGenerationModel
       : state.workflow.activeTool === 'adjust'
         ? state.workflow.visualAdjust.imageGenerationModel
-        : null
+        : state.workflow.visualEditImageGenerationModel ?? VISUAL_EDIT_IMAGE_MODEL
     : null;
-  const isVisualEditModelLocked = state.mode === 'visual-edit' && visualEditToolModel === null;
+  const isVisualEditModelLocked = false;
   const isAiSlopModelLocked = state.mode === 'upscale' && state.workflow.upscaleMode === 'ai-slop';
   const activeImageGenerationModel = visualEditToolModel
     ? visualEditToolModel

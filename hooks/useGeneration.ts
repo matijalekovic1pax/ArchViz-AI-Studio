@@ -1987,7 +1987,7 @@ export function useGeneration(): UseGenerationReturn {
         ? state.workflow.visualExtend.imageGenerationModel
         : state.workflow.activeTool === 'adjust'
           ? state.workflow.visualAdjust.imageGenerationModel
-          : VISUAL_EDIT_IMAGE_MODEL
+          : state.workflow.visualEditImageGenerationModel ?? VISUAL_EDIT_IMAGE_MODEL
       : state.mode === 'upscale' && state.workflow.upscaleMode === 'ai-slop'
       ? AI_SLOP_UPSCALE_IMAGE_MODEL
       : state.imageGenerationModel;
@@ -2381,19 +2381,29 @@ export function useGeneration(): UseGenerationReturn {
       '21:9': '21:9',
     };
 
-    const resolutionMap: Record<string, '1K' | '2K' | '4K'> = {
+    // 8K exists only on Nano Banana 3; every other model tops out at 4K.
+    // Visual Edit composites onto the source, so 8K output buys nothing there.
+    const usesNanoBanana3 = state.imageGenerationModel === 'nano-banana';
+    const supportsEightK = usesNanoBanana3 && state.mode !== 'visual-edit';
+    const resolutionMap: Record<string, NonNullable<ImageConfig['imageSize']>> = {
       '720p': '1K',
       '1080p': '2K',
       '1440p': '2K',
       '2k': '2K',
       '4k': '4K',
-      'print': '4K',
+      '8k': supportsEightK ? '8K' : '4K',
+      'print': supportsEightK ? '8K' : '4K',
     };
+    const usesNanoBanana3TransparentBackground = usesNanoBanana3 &&
+      state.mode === 'exploded' &&
+      state.workflow.explodedOutput.background === 'transparent';
 
     return {
       imageConfig: {
         aspectRatio: aspectRatioOverride || aspectRatioMap[aspectRatioSource] || '16:9',
         imageSize: resolutionMap[resolutionSource] || '2K',
+        // Nano Banana 3 renders a real alpha channel instead of a white stand-in.
+        ...(usesNanoBanana3TransparentBackground ? { background: 'transparent' as const } : {}),
       }
     };
   }, []);
@@ -4111,7 +4121,14 @@ export function useGeneration(): UseGenerationReturn {
           // GPT Images renders the full 4K canvas (3840x2160 at high quality),
           // which regularly takes several minutes; match the gateway's window.
           const isOpenAIUpscale = effectiveImageGenerationModel === 'chatgpt-images-2-5';
-          const REQUEST_TIMEOUT_MS = isOpenAIUpscale ? 10 * 60 * 1000 : 2 * 60 * 1000;
+          // Nano Banana 3's content-locked upscale: no prompt, same framing.
+          const isNativeUpscale = effectiveImageGenerationModel === 'nano-banana' &&
+            wf.upscaleMode === 'resolution' &&
+            wf.upscaleEngine !== 'enhance';
+          // Both image models render 4K-8K canvases that can take minutes;
+          // match the gateway's 10-minute window.
+          const isLongRunningUpscale = isOpenAIUpscale || effectiveImageGenerationModel === 'nano-banana';
+          const REQUEST_TIMEOUT_MS = isLongRunningUpscale ? 10 * 60 * 1000 : 2 * 60 * 1000;
           let upscaleSuccess = false;
           let lastError: Error | null = null;
 
@@ -4125,6 +4142,50 @@ export function useGeneration(): UseGenerationReturn {
               if (attempt > 0) {
                 queued[0] = { ...item, status: 'processing', retryCount: attempt };
                 syncUpscaleBatch(queued);
+              }
+
+              if (isNativeUpscale) {
+                const nativeImageSize = state.output.resolution === '8k'
+                  ? '8K'
+                  : state.output.resolution === '4k'
+                    ? '4K'
+                    : '2K';
+                const nativeResult = await runWithRetry(
+                  'native image upscale',
+                  () => service.upscaleImages({
+                    images: [source],
+                    imageSize: nativeImageSize,
+                    abortSignal,
+                    onProgress: updateImagePipelineProgress,
+                  }),
+                  { timeoutMs: REQUEST_TIMEOUT_MS, maxRetries: 0 }
+                );
+                const nativeImage = pickFinalImage(nativeResult.images);
+                if (!nativeImage) {
+                  throw new Error('Nano Banana 3 returned no upscaled image.');
+                }
+                queued[0] = { ...item, status: 'done', url: nativeImage.dataUrl, retryCount: attempt };
+                imagesOut.push(nativeImage);
+                dispatch({ type: 'SET_IMAGE', payload: nativeImage.dataUrl });
+                dispatch({ type: 'SET_CANVAS_ZOOM', payload: 1 });
+                dispatch({ type: 'SET_CANVAS_PAN', payload: { x: 0, y: 0 } });
+                if (!completedIds.has(item.id)) {
+                  dispatch({
+                    type: 'ADD_HISTORY',
+                    payload: {
+                      id: nanoid(),
+                      timestamp: Date.now(),
+                      thumbnail: nativeImage.dataUrl,
+                      prompt: `Native ${nativeImageSize} upscale`,
+                      attachments: attachmentUrls,
+                      mode: state.mode,
+                      settings: undefined
+                    }
+                  });
+                  completedIds.add(item.id);
+                }
+                upscaleSuccess = true;
+                break;
               }
 
               // Create a timeout-aware generation call
@@ -4202,7 +4263,7 @@ export function useGeneration(): UseGenerationReturn {
               const isTimeout = lastError.message?.includes('timed out');
               // An abandoned GPT Images request still finishes and bills; after
               // a 10-minute timeout, retrying would only repeat the same cost.
-              if (isTimeout && isOpenAIUpscale) break;
+              if (isTimeout && isLongRunningUpscale) break;
               // If we have more retries left, wait before retrying
               // Shorter delay for timeouts since we already waited
               if (attempt < MAX_RETRIES) {
@@ -5250,7 +5311,7 @@ export function useGeneration(): UseGenerationReturn {
       if (isServiceUnavailable) {
         const providerName = effectiveImageGenerationModel === 'chatgpt-images-2-5'
           ? 'ChatGPT Images 2.5'
-          : 'Nano Banana Pro';
+          : 'Nano Banana 3';
         dispatch({
           type: 'SET_APP_ALERT',
           payload: {

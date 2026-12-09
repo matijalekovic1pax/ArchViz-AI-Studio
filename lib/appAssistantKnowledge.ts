@@ -21,7 +21,7 @@ export interface AppAssistantPromptMessage {
 export const APP_ASSISTANT_GLOBAL_RULES = [
   'The assistant is embedded inside ArchViz AI Studio and must answer as an in-app guide, not as marketing copy.',
   'The current app has 19 active features. Image-to-3D, mesh reconstruction, and 3D model export are not active features.',
-  'The top bar includes an Image Model selector with Nano Banana Pro and ChatGPT Images 2.5.',
+  'The top bar includes an Image Model selector with Nano Banana 3 and ChatGPT Images 2.5.',
   'If a user asks for a removed workflow, explain that it is unavailable and redirect to the closest active feature.',
   'Answer only from the provided app context. If the context does not contain a requested control or feature, say the current app context does not specify it and offer the closest listed control.',
   'When the user asks from an active feature, explain the controls in that feature before mentioning other features.',
@@ -45,8 +45,8 @@ export const APP_ASSISTANT_GLOBAL_RULES = [
 ];
 
 export const APP_ASSISTANT_IMAGE_MODEL_RULES = [
-  'Nano Banana Pro is the primary model for creating new photorealistic architectural renderings and render transformations. Prefer it for 3D Rendering, CAD to Render, Sketch to Render, Generate from Text, and other workflows where the user wants richer color, HDR feel, tone mapping, lighting, atmosphere, and photographic render polish.',
-  'Nano Banana Pro is also strong for complex visual exploration and natural prompt following, but do not present it as the first choice for precise local edits to an already rendered image.',
+  'Nano Banana 3 is the primary model for creating new photorealistic architectural renderings and render transformations. Prefer it for 3D Rendering, CAD to Render, Sketch to Render, Generate from Text, and other workflows where the user wants richer color, HDR feel, tone mapping, lighting, atmosphere, and photographic render polish.',
+  'Nano Banana 3 is also strong for complex visual exploration and natural prompt following. In Visual Edit it can be chosen instead of ChatGPT Images 2.5 and edits with a native hard mask, so pixels outside the selection stay locked. It also renders real transparent backgrounds (exploded diagrams), outputs up to 8K, and offers a content-locked native upscale in Upscale > Resolution.',
   'ChatGPT Images 2.5 is routed through the gateway to OpenAI gpt-image-2.5-sunburst. It is best for specific editing of existing or already rendered images, stronger preservation, controlled local changes, text-heavy image requests, and cases where the user wants only a named object/material/region changed.',
   'ChatGPT Images 2.5 can be selected directly from the top-bar Image Model selector when the gateway has an OPENAI_API_KEY configured.',
   'When the user wants to recolor, retouch, replace, remove, relight, or materially edit a finished render or photo, guide them to Visual Edit rather than rerunning a full render workflow. Visual Edit selects ChatGPT Images 2.5 on its own, so present it as a property of the feature rather than a setting the user must change.',
@@ -119,7 +119,7 @@ export const APP_ASSISTANT_FEATURES: Record<GenerationMode, AppAssistantFeatureG
       'Generate from Text does not require an uploaded source image; the written prompt is the source.',
       'Good answers should help the user specify building type, site/context, style, materials, camera, lighting, weather, and mood.',
       'If the user needs to alter an existing image, redirect to Visual Edit, Scene Compose, or 3D Rendering instead of treating this as text generation.',
-      'Use Nano Banana Pro when the user wants a new photorealistic rendering with stronger color, HDR-like tone, atmosphere, lighting, and render polish.',
+      'Use Nano Banana 3 when the user wants a new photorealistic rendering with stronger color, HDR-like tone, atmosphere, lighting, and render polish.',
       'Use ChatGPT Images 2.5 when the user brings an already rendered image and needs precise preservation, targeted editing, or clean rendered text.',
       'For transparent-background requests, tell the user the app will aim for a clean pure white or opaque PNG-style background rather than promising real alpha transparency.',
     ],
@@ -157,7 +157,7 @@ export const APP_ASSISTANT_FEATURES: Record<GenerationMode, AppAssistantFeatureG
       'The lighting direction control is named Light Source and uses a camera-relative grid: Front, Back, Left, and Right.',
       'For overhead skylight requests, do not describe the setup as a vertical-angle control change. Use direct high-noon or overhead skylight lighting language, plus prompt details about light pouring down through the ceiling openings.',
       'If no style preset or style reference is selected, ask whether the user wants a built-in preset or wants to attach a reference image before rendering.',
-      'Use Nano Banana Pro as the primary recommendation for photorealistic 3D-to-render output, especially when the user wants stronger color, HDR/tone, lighting, atmosphere, and render polish.',
+      'Use Nano Banana 3 as the primary recommendation for photorealistic 3D-to-render output, especially when the user wants stronger color, HDR/tone, lighting, atmosphere, and render polish.',
       'If the user is working from a finished render/photo and asks for an isolated edit such as changing chair colour, wall paint, flooring, sky, signage or a furniture material, explain that 3D Rendering is the wrong feature and route them to Visual Edit, which preserves everything outside their selection.',
     ],
     watchOut: ['Use Strict Realism when geometry must stay close.', 'Clean clay renders usually preserve geometry better than noisy viewport screenshots.'],
@@ -696,7 +696,7 @@ export function buildAppAssistantWorkspaceSnapshot(state: AppState): string {
   });
   const lines = [
     `Active mode: ${state.mode}`,
-    `Image model: ${state.imageGenerationModel === 'chatgpt-images-2-5' ? 'ChatGPT Images 2.5' : 'Nano Banana Pro'}`,
+    `Image model: ${state.imageGenerationModel === 'chatgpt-images-2-5' ? 'ChatGPT Images 2.5' : 'Nano Banana 3'}`,
     `Active style id: ${state.activeStyleId}`,
     `Custom styles: ${state.customStyles.length}`,
     `Canvas image uploaded: ${state.uploadedImage ? 'yes' : 'no'}`,

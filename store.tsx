@@ -194,6 +194,11 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   render3dSourceMode: normalizeRender3DSourceMode(workflow.render3dSourceMode),
   renderMode: normalizeRenderMode(workflow.renderMode),
   upscaleMode: workflow.upscaleMode === 'ai-slop' ? 'ai-slop' : 'resolution',
+  upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
+  // Projects saved before Visual Edit had a model choice were GPT-only.
+  visualEditImageGenerationModel: workflow.visualEditImageGenerationModel
+    ? normalizeImageGenerationModel(workflow.visualEditImageGenerationModel)
+    : VISUAL_EDIT_IMAGE_MODEL,
   visualExtend: workflow.visualExtend
     ? {
         ...workflow.visualExtend,
@@ -259,7 +264,10 @@ const shouldLockAiSlopModel = (mode: AppState['mode'], workflow: WorkflowSetting
   mode === 'upscale' && workflow.upscaleMode === 'ai-slop';
 
 const getLockedImageGenerationModel = (mode: AppState['mode'], workflow: WorkflowSettings): ImageGenerationModel | null => {
-  if (mode === 'visual-edit' && workflow.activeTool !== 'extend') return VISUAL_EDIT_IMAGE_MODEL;
+  if (mode === 'visual-edit' && workflow.activeTool === 'adjust') return VISUAL_EDIT_IMAGE_MODEL;
+  if (mode === 'visual-edit' && workflow.activeTool !== 'extend') {
+    return workflow.visualEditImageGenerationModel ?? VISUAL_EDIT_IMAGE_MODEL;
+  }
   if (shouldLockAiSlopModel(mode, workflow)) return AI_SLOP_UPSCALE_IMAGE_MODEL;
   return null;
 };
@@ -602,6 +610,7 @@ const initialWorkflow: WorkflowSettings = {
 
   // 4. Visual Edit
   activeTool: 'select',
+  visualEditImageGenerationModel: VISUAL_EDIT_IMAGE_MODEL,
   visualPrompt: '',
   visualReferenceImage: null,
   visualSelection: {
@@ -954,6 +963,7 @@ const initialWorkflow: WorkflowSettings = {
 
   // 8. Upscale
   upscaleMode: 'resolution',
+  upscaleEngine: 'native',
   upscaleFactor: '8x',
   upscaleSharpness: 50,
   upscaleClarity: 40,
@@ -1216,10 +1226,26 @@ function appReducer(state: AppState, action: Action): AppState {
         imageGenerationModel: getLockedImageGenerationModel(nextMode, nextWorkflow) ?? state.imageGenerationModel
       };
     }
-    case 'SET_IMAGE_GENERATION_MODEL': return {
-      ...state,
-      imageGenerationModel: getLockedImageGenerationModel(state.mode, state.workflow) ?? normalizeImageGenerationModel(action.payload)
-    };
+    case 'SET_IMAGE_GENERATION_MODEL': {
+      // In Visual Edit the localized tools keep their own model choice, so a
+      // model switch (top bar or assistant) is stored there.
+      if (
+        state.mode === 'visual-edit' &&
+        state.workflow.activeTool !== 'extend' &&
+        state.workflow.activeTool !== 'adjust'
+      ) {
+        const workflow = { ...state.workflow, visualEditImageGenerationModel: normalizeImageGenerationModel(action.payload) };
+        return {
+          ...state,
+          workflow,
+          imageGenerationModel: getLockedImageGenerationModel(state.mode, workflow) ?? state.imageGenerationModel,
+        };
+      }
+      return {
+        ...state,
+        imageGenerationModel: getLockedImageGenerationModel(state.mode, state.workflow) ?? normalizeImageGenerationModel(action.payload)
+      };
+    }
     case 'SET_PROMPT': return { ...state, prompt: action.payload };
     case 'SET_STYLE': return {
       ...state,

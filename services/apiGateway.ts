@@ -32,6 +32,15 @@ const OPENAI_TEXT_TIMEOUT_MS = 180_000;
 const CV_DOCUMENT_AGENT_TIMEOUT_MS = 12 * 60_000;
 const OPENAI_IMAGE_TIMEOUT_MS = 10 * 60_000;
 const GEMINI_PRO_IMAGE_TIMEOUT_MS = 10 * 60_000;
+/**
+ * Nano Banana 3's id ("gemini-nano-banana-3") has no "image" in it, so a
+ * substring test would give it the 2-minute text timeout and cut off 4K/8K
+ * renders. Kept local so this module has no import cycle with geminiService.
+ */
+const isGeminiImageModelId = (model: string): boolean => {
+  const modelId = model.toLowerCase();
+  return modelId.includes('image') || modelId.includes('nano-banana');
+};
 const LOG_EVENT_TIMEOUT_MS = 15_000;
 const LOG_STRING_PREVIEW_CHARS = 1200;
 const LOG_PROMPT_MAX_CHARS = 80_000;
@@ -499,7 +508,7 @@ const queueGatewayRequestLog = (
     const model = String(payload.model || '').toLowerCase();
     const shouldSkipLargeResponseBody =
       provider === 'openai' ||
-      (provider === 'gemini' && model.includes('image'));
+      (provider === 'gemini' && isGeminiImageModelId(model));
     const responseSummary = response
       ? await summarizeResponseForLog(response, { skipBody: shouldSkipLargeResponseBody })
       : payload.responseSummary;
@@ -683,7 +692,7 @@ export async function geminiRequest(
   body: any,
   options?: { signal?: AbortSignal }
 ): Promise<any> {
-  const timeoutMs = model.includes('image') ? GEMINI_PRO_IMAGE_TIMEOUT_MS : 120_000;
+  const timeoutMs = isGeminiImageModelId(model) ? GEMINI_PRO_IMAGE_TIMEOUT_MS : 120_000;
   const resp = await gatewayFetch(`/api/gemini/models/${model}:${action}`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -694,7 +703,9 @@ export async function geminiRequest(
     const errText = await resp.text();
     let msg = `Gemini API error (${resp.status})`;
     try { msg = JSON.parse(errText).error?.message || msg; } catch {}
-    throw new Error(msg);
+    // The status lets callers tell a rejected request shape (400) from an
+    // outage, e.g. to fall back from a Nano Banana 3 hard mask or 8K size.
+    throw Object.assign(new Error(msg), { status: resp.status });
   }
   return resp.json();
 }
@@ -705,7 +716,7 @@ export async function geminiStreamRequest(
   body: any,
   options?: { signal?: AbortSignal }
 ): Promise<Response> {
-  const timeoutMs = model.includes('image') ? GEMINI_PRO_IMAGE_TIMEOUT_MS : 120_000;
+  const timeoutMs = isGeminiImageModelId(model) ? GEMINI_PRO_IMAGE_TIMEOUT_MS : 120_000;
   const resp = await gatewayFetch(`/api/gemini/models/${model}:streamGenerateContent?alt=sse`, {
     method: 'POST',
     body: JSON.stringify(body),

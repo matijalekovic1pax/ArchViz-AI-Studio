@@ -2663,6 +2663,7 @@ const GEMINI_IMAGE_RESPONSE_SIZE_MAP = {
   '1K': 'IMAGE_SIZE_ONE_K',
   '2K': 'IMAGE_SIZE_TWO_K',
   '4K': 'IMAGE_SIZE_FOUR_K',
+  '8K': 'IMAGE_SIZE_EIGHT_K',
 };
 
 const GEMINI_IMAGE_CONFIG_ASPECT_RATIO_MAP = {
@@ -2683,6 +2684,7 @@ const GEMINI_IMAGE_CONFIG_ASPECT_RATIO_MAP = {
 };
 
 const GEMINI_IMAGE_CONFIG_SIZE_MAP = {
+  IMAGE_SIZE_EIGHT_K: '8K',
   IMAGE_SIZE_FIVE_TWELVE: '512',
   IMAGE_SIZE_ONE_K: '1K',
   IMAGE_SIZE_TWO_K: '2K',
@@ -2758,9 +2760,65 @@ function usesGeminiResponseFormatImageConfig(subpath) {
   return modelId.startsWith('gemini-3') && modelId.includes('image');
 }
 
+function isNanoBanana3ProxyModel(subpath) {
+  return /^gemini-nano-banana-3\b/i.test(geminiProxyModelFromSubpath(subpath));
+}
+
+const NANO_BANANA_3_IMAGE_TASKS = {
+  upscale: 'UPSCALE',
+  'svg-layering': 'SVG_LAYERING',
+  UPSCALE: 'UPSCALE',
+  SVG_LAYERING: 'SVG_LAYERING',
+};
+
+/**
+ * Nano Banana 3 (generateContent, v1beta): responseModalities must stay (an
+ * empty list means text only), imageConfig takes plain strings plus the
+ * background and task enums, thinking is set by thinkingLevel, and
+ * maxOutputTokens is rejected for image models.
+ */
+function sanitizeNanoBanana3GenerationConfig(config) {
+  const next = { ...config };
+  const imageConfig = next.responseFormat?.image || next.imageConfig;
+  delete next.responseFormat;
+  delete next.maxOutputTokens;
+  delete next.imageConfig;
+
+  if (imageConfig && typeof imageConfig === 'object' && !Array.isArray(imageConfig)) {
+    const normalized = toGeminiImageConfig(imageConfig);
+    const out = {};
+    if (typeof normalized.task === 'string' && NANO_BANANA_3_IMAGE_TASKS[normalized.task]) {
+      out.task = NANO_BANANA_3_IMAGE_TASKS[normalized.task];
+    }
+    if (typeof normalized.aspectRatio === 'string' && out.task !== 'UPSCALE') out.aspectRatio = normalized.aspectRatio;
+    if (typeof normalized.imageSize === 'string') out.imageSize = normalized.imageSize;
+    if (typeof normalized.background === 'string') out.background = normalized.background.toUpperCase();
+    if (Object.keys(out).length > 0) next.imageConfig = out;
+  }
+
+  if (!Array.isArray(next.responseModalities) || next.responseModalities.length === 0) {
+    next.responseModalities = ['TEXT', 'IMAGE'];
+  }
+  if (next.imageConfig?.task === 'UPSCALE') {
+    next.responseModalities = ['IMAGE'];
+    delete next.thinkingConfig;
+  } else if (next.thinkingConfig && typeof next.thinkingConfig === 'object' && !Array.isArray(next.thinkingConfig)) {
+    const thinking = toGeminiThinkingConfig(next.thinkingConfig);
+    delete thinking.thinkingBudget;
+    if (thinking.thinkingLevel === 'LOW') thinking.thinkingLevel = 'MINIMAL';
+    next.thinkingConfig = thinking;
+  }
+
+  return next;
+}
+
 function sanitizeGeminiGenerationConfig(config, subpath = '') {
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return config;
+  }
+
+  if (isNanoBanana3ProxyModel(subpath)) {
+    return sanitizeNanoBanana3GenerationConfig(config);
   }
 
   const next = { ...config };

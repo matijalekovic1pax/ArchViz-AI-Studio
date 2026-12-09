@@ -12,18 +12,41 @@ import { adaptPromptForImageGenerationModel } from '../engine/promptEngine';
 // Types & Interfaces
 // ============================================================================
 
-export const DEFAULT_MODEL = 'gemini-3-pro-image';
-export const IMAGE_MODEL = 'gemini-3-pro-image';
+/** Nano Banana 3. Served on v1beta generateContent with a plain-string imageConfig. */
+export const NANO_BANANA_3_MODEL = 'gemini-nano-banana-3';
+export const DEFAULT_MODEL = NANO_BANANA_3_MODEL;
+export const IMAGE_MODEL = NANO_BANANA_3_MODEL;
 export const TEXT_MODEL = 'gemini-3.8-flash';
 export const AUTO_SELECTION_MODEL = 'gemini-3.5-flash';
 export const PROMPT_OPTIMIZER_MODEL = 'gemini-3.5-flash';
 export const OPENAI_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 // Includes the pre-2.5 spelling so prompts adapted before the model swap are
 // still recognised as already-adapted and are not adapted a second time.
-const ADAPTED_IMAGE_PROMPT_PATTERN = /^\s*Model:\s*(?:Nano Banana 2|Nano Banana Pro|regular Nano Banana|ChatGPT Images? (?:Generation )?2(?:\.5)?)\b/i;
+const ADAPTED_IMAGE_PROMPT_PATTERN = /^\s*Model:\s*(?:Nano Banana 3|Nano Banana 2|Nano Banana Pro|regular Nano Banana|ChatGPT Images? (?:Generation )?2(?:\.5)?)\b/i;
+
+/**
+ * Nano Banana 3 ids do not contain "image", so every model test goes through
+ * these predicates instead of a substring check.
+ */
+export const isNanoBanana3Model = (model: string): boolean =>
+  /^gemini-nano-banana-3\b/i.test(model);
+
+export const isGeminiImageModel = (model: string): boolean => {
+  const modelId = model.toLowerCase();
+  return modelId.includes('image') || modelId.includes('nano-banana');
+};
 const PROMPT_OPTIMIZER_MIN_PROMPT_CHARS_WITHOUT_IMAGES = 420;
 const PROMPT_OPTIMIZER_MAX_INPUT_CHARS = 14000;
 const PROMPT_OPTIMIZER_MAX_OUTPUT_TOKENS = 900;
+// Nano Banana 3 hard-mask limits: base between 512x512 and the 2K budget,
+// aspect ratio up to 8:1, mask pixels above 127 are editable.
+const NANO_BANANA_3_MASK_MIN_PIXELS = 512 * 512;
+const NANO_BANANA_3_MASK_MAX_PIXELS = 2048 * 2048;
+const NANO_BANANA_3_MASK_MAX_ASPECT = 8;
+const NANO_BANANA_3_MASK_THRESHOLD = 16;
+const NANO_BANANA_3_HARD_MASK_NOTE = 'Hard mask: the second image is a binary edit mask aligned to the first. Change only pixels under white mask areas; black mask areas must stay identical to the base image. Never render the mask itself.';
+/** Upscale accepts at most 14 input images per request. */
+export const NANO_BANANA_3_UPSCALE_MAX_IMAGES = 14;
 const OPENAI_IMAGE_SIZE_MULTIPLE = 16;
 const OPENAI_IMAGE_MAX_EDGE = 3840;
 const OPENAI_IMAGE_MIN_PIXELS = 655_360;
@@ -40,6 +63,12 @@ export interface ImageData {
   mimeType: ImageMimeType;
   width?: number;
   height?: number;
+  /**
+   * Nano Banana 3 hard-mask editing role. Sent as Part.imageMetadata so the
+   * model treats the image as the edit base or the binary edit mask (white =
+   * editable) rather than as one more reference.
+   */
+  referenceType?: 'base-image' | 'mask';
 }
 
 export interface AttachmentData {
@@ -82,12 +111,34 @@ interface PromptOptimizationContext {
   originalUserPrompt?: string;
 }
 
+export type ImageAspectRatio =
+  | '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9'
+  // Extreme panoramas and strips, Nano Banana 3 only.
+  | '1:4' | '4:1' | '1:8' | '8:1';
+
+/** Ratios only Nano Banana 3 can produce; other models must never receive them. */
+export const NANO_BANANA_3_ONLY_ASPECT_RATIOS: readonly ImageAspectRatio[] = ['1:4', '4:1', '1:8', '8:1'];
+
+export type ImageBackground = 'auto' | 'transparent' | 'opaque';
+
+/**
+ * Server-side image tasks. `upscale` re-samples the input images to imageSize
+ * without changing their content (image-only input, no prompt, no ratio).
+ * `svg-layering` returns a layered SVG plus a PNG preview.
+ */
+export type ImageTask = 'upscale' | 'svg-layering';
+
 export interface ImageConfig {
-  aspectRatio?: '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9';
-  imageSize?: '1K' | '2K' | '4K';
+  aspectRatio?: ImageAspectRatio;
+  /** 8K is Nano Banana 3 only. */
+  imageSize?: '1K' | '2K' | '4K' | '8K';
+  /** Nano Banana 3 only. `transparent` returns an RGBA PNG. */
+  background?: ImageBackground;
+  /** Nano Banana 3 only. */
+  task?: ImageTask;
 }
 
-const GEMINI_IMAGE_RESPONSE_ASPECT_RATIO_MAP: Record<NonNullable<ImageConfig['aspectRatio']>, string> = {
+const GEMINI_IMAGE_RESPONSE_ASPECT_RATIO_MAP: Record<ImageAspectRatio, string> = {
   '1:1': 'ASPECT_RATIO_ONE_BY_ONE',
   '2:3': 'ASPECT_RATIO_TWO_BY_THREE',
   '3:2': 'ASPECT_RATIO_THREE_BY_TWO',
@@ -98,12 +149,17 @@ const GEMINI_IMAGE_RESPONSE_ASPECT_RATIO_MAP: Record<NonNullable<ImageConfig['as
   '9:16': 'ASPECT_RATIO_NINE_BY_SIXTEEN',
   '16:9': 'ASPECT_RATIO_SIXTEEN_BY_NINE',
   '21:9': 'ASPECT_RATIO_TWENTY_ONE_BY_NINE',
+  '1:4': 'ASPECT_RATIO_ONE_BY_FOUR',
+  '4:1': 'ASPECT_RATIO_FOUR_BY_ONE',
+  '1:8': 'ASPECT_RATIO_ONE_BY_EIGHT',
+  '8:1': 'ASPECT_RATIO_EIGHT_BY_ONE',
 };
 
 const GEMINI_IMAGE_RESPONSE_SIZE_MAP: Record<NonNullable<ImageConfig['imageSize']>, string> = {
   '1K': 'IMAGE_SIZE_ONE_K',
   '2K': 'IMAGE_SIZE_TWO_K',
   '4K': 'IMAGE_SIZE_FOUR_K',
+  '8K': 'IMAGE_SIZE_EIGHT_K',
 };
 
 const GEMINI_THINKING_LEVEL_MAP: Record<string, 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH'> = {
@@ -195,6 +251,13 @@ export interface ImageEditRequest {
   generationConfig?: GenerationConfig;
   imageGenerationModel?: ImageGenerationModel;
 }
+
+type GeminiContentPart =
+  | { text: string }
+  | {
+      inlineData: { mimeType: string; data: string };
+      imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' };
+    };
 
 export class GeminiError extends Error {
   constructor(
@@ -426,6 +489,97 @@ export class ImageUtils {
     });
   }
 
+  /**
+   * Builds the base image and binary mask pair Nano Banana 3 hard-mask editing
+   * requires: both PNG-or-original, identical dimensions, between 512x512 and
+   * the 2K pixel budget, aspect ratio at most 8:1, white mask pixels editable.
+   * Returns null when the inputs cannot meet those rules, so the caller can
+   * fall back to the soft guidance path. The app composites the result back
+   * onto the full-resolution source, so downscaling here costs no detail
+   * outside the edit.
+   */
+  static async prepareNanoBanana3HardMaskPair(
+    source: ImageData,
+    mask: ImageData
+  ): Promise<{ base: ImageData; mask: ImageData } | null> {
+    const loadImage = (image: ImageData) => new Promise<HTMLImageElement | null>((resolve) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => resolve(null);
+      element.src = ImageUtils.imageDataToDataUrl(image);
+    });
+    const [sourceElement, maskElement] = await Promise.all([loadImage(source), loadImage(mask)]);
+    if (!sourceElement || !maskElement) return null;
+
+    const sourceWidth = sourceElement.naturalWidth || sourceElement.width;
+    const sourceHeight = sourceElement.naturalHeight || sourceElement.height;
+    if (!sourceWidth || !sourceHeight) return null;
+    if (Math.max(sourceWidth, sourceHeight) / Math.min(sourceWidth, sourceHeight) > NANO_BANANA_3_MASK_MAX_ASPECT) {
+      return null;
+    }
+
+    const pixels = sourceWidth * sourceHeight;
+    const scale = pixels > NANO_BANANA_3_MASK_MAX_PIXELS
+      ? Math.sqrt(NANO_BANANA_3_MASK_MAX_PIXELS / pixels)
+      : pixels < NANO_BANANA_3_MASK_MIN_PIXELS
+        ? Math.sqrt(NANO_BANANA_3_MASK_MIN_PIXELS / pixels)
+        : 1;
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+
+    const baseCanvas = document.createElement('canvas');
+    baseCanvas.width = width;
+    baseCanvas.height = height;
+    const baseCtx = baseCanvas.getContext('2d');
+    if (!baseCtx) return null;
+    baseCtx.imageSmoothingEnabled = true;
+    baseCtx.imageSmoothingQuality = 'high';
+    baseCtx.drawImage(sourceElement, 0, 0, width, height);
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = width;
+    maskCanvas.height = height;
+    const maskCtx = maskCanvas.getContext('2d');
+    if (!maskCtx) return null;
+    maskCtx.drawImage(maskElement, 0, 0, width, height);
+    const maskPixels = maskCtx.getImageData(0, 0, width, height);
+    const data = maskPixels.data;
+    let editablePixels = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      // Soft guidance and feathered edges count as editable; the local
+      // composite restores the exact selection edge afterwards.
+      const coverage = ((data[index] + data[index + 1] + data[index + 2]) / 3) * (data[index + 3] / 255);
+      const value = coverage > NANO_BANANA_3_MASK_THRESHOLD ? 255 : 0;
+      if (value) editablePixels += 1;
+      data[index] = value;
+      data[index + 1] = value;
+      data[index + 2] = value;
+      data[index + 3] = 255;
+    }
+    // The API rejects a mask without a single editable pixel.
+    if (editablePixels === 0) return null;
+    maskCtx.putImageData(maskPixels, 0, 0);
+
+    // PNG keeps any transparent extension area intact; opaque photos travel as
+    // high-quality JPEG to stay well under the 20 MB inline request limit.
+    const baseMimeType: ImageMimeType = source.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
+    return {
+      base: {
+        ...ImageUtils.dataUrlToImageData(baseCanvas.toDataURL(baseMimeType, 0.95)),
+        width,
+        height,
+        referenceType: 'base-image',
+      },
+      mask: {
+        ...ImageUtils.dataUrlToImageData(maskCanvas.toDataURL('image/png')),
+        mimeType: 'image/png',
+        width,
+        height,
+        referenceType: 'mask',
+      },
+    };
+  }
+
   static async urlToImageData(url: string): Promise<ImageData> {
     const response = await fetch(url);
     const blob = await response.blob();
@@ -533,11 +687,11 @@ export class GeminiService {
     const generationConfig = this.buildGenerationConfig(preparedRequest.generationConfig, ['TEXT', 'IMAGE'], this.model);
 
     this.emitProgress(preparedRequest.generationConfig, 'generation', 5, 'Starting image model request...');
-    const response = await this.executeWithRetry(() =>
-      geminiRequest(this.model, 'generateContent', {
-        contents,
-        generationConfig,
-      }, { signal: preparedRequest.generationConfig?.abortSignal })
+    const response = await this.requestImageContent(
+      this.model,
+      contents,
+      generationConfig,
+      preparedRequest.generationConfig?.abortSignal
     );
     this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
 
@@ -581,11 +735,11 @@ export class GeminiService {
     const generationConfig = this.buildGenerationConfig(preparedRequest.generationConfig, ['TEXT', 'IMAGE'], IMAGE_MODEL);
 
     this.emitProgress(preparedRequest.generationConfig, 'generation', 5, 'Starting image model request...');
-    const response = await this.executeWithRetry(() =>
-      geminiRequest(IMAGE_MODEL, 'generateContent', {
-        contents,
-        generationConfig,
-      }, { signal: preparedRequest.generationConfig?.abortSignal })
+    const response = await this.requestImageContent(
+      IMAGE_MODEL,
+      contents,
+      generationConfig,
+      preparedRequest.generationConfig?.abortSignal
     );
     this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
 
@@ -593,6 +747,79 @@ export class GeminiService {
     this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 100, 'Image transfer complete.');
     this.emitProgress(preparedRequest.generationConfig, 'complete', 100);
     return this.withOptimizedPrompt(parsed, preparedRequest);
+  }
+
+  /**
+   * Sends an image generateContent request. Nano Banana 3's 8K tier is listed
+   * in the image guide but not in the generateContent reference; if the API
+   * rejects it, the request is repeated once at 4K instead of failing.
+   */
+  private async requestImageContent(
+    model: string,
+    contents: unknown,
+    generationConfig: Record<string, any>,
+    signal?: AbortSignal
+  ): Promise<any> {
+    const send = (config: Record<string, any>) => this.executeWithRetry(() =>
+      geminiRequest(model, 'generateContent', { contents, generationConfig: config }, { signal })
+    );
+    try {
+      return await send(generationConfig);
+    } catch (error) {
+      if (
+        isNanoBanana3Model(model) &&
+        generationConfig.imageConfig?.imageSize === '8K' &&
+        this.isRejectedRequest(error)
+      ) {
+        console.warn('[Nano Banana 3] 8K output was rejected; retrying at 4K.', error);
+        return send({ ...generationConfig, imageConfig: { ...generationConfig.imageConfig, imageSize: '4K' } });
+      }
+      throw error;
+    }
+  }
+
+  /** True for a 400: the API refused the request shape rather than failing. */
+  private isRejectedRequest(error: unknown): boolean {
+    const status = (error as { status?: number })?.status;
+    if (status === 400) return true;
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    return /\(400\)|INVALID_ARGUMENT/i.test(message);
+  }
+
+  /**
+   * Nano Banana 3 native upscale (imageConfig.task UPSCALE). The model
+   * re-samples each input to imageSize without changing its content, so no
+   * prompt is sent and the source framing is kept. One image comes back per
+   * input, in input order.
+   */
+  async upscaleImages(request: {
+    images: ImageData[];
+    imageSize: '2K' | '4K' | '8K';
+    abortSignal?: AbortSignal;
+    onProgress?: ImageGenerationProgressCallback;
+  }): Promise<GeminiResponse> {
+    if (request.images.length === 0) return { text: null, images: [] };
+    if (request.images.length > NANO_BANANA_3_UPSCALE_MAX_IMAGES) {
+      throw new GeminiError(`Nano Banana 3 upscales at most ${NANO_BANANA_3_UPSCALE_MAX_IMAGES} images per request.`);
+    }
+    const progressConfig: GenerationConfig = { onProgress: request.onProgress };
+    const contents = [{
+      role: 'user' as const,
+      parts: request.images.map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.base64 } })),
+    }];
+    const generationConfig = this.buildGenerationConfig(
+      { imageConfig: { task: 'upscale', imageSize: request.imageSize } },
+      ['IMAGE'],
+      NANO_BANANA_3_MODEL
+    );
+
+    this.emitProgress(progressConfig, 'generation', 5, 'Starting native upscale...');
+    const response = await this.requestImageContent(NANO_BANANA_3_MODEL, contents, generationConfig, request.abortSignal);
+    this.emitProgress(progressConfig, 'image-transfer', 35, 'Receiving upscaled image...');
+    const parsed = this.parseResponse(response);
+    this.emitProgress(progressConfig, 'image-transfer', 100, 'Image transfer complete.');
+    this.emitProgress(progressConfig, 'complete', 100);
+    return parsed;
   }
 
   // --------------------------------------------------------------------------
@@ -911,6 +1138,34 @@ export class GeminiService {
         : result;
     }
 
+    if (request.maskImage && isNanoBanana3Model(this.model)) {
+      const hardMask = await ImageUtils.prepareNanoBanana3HardMaskPair(request.sourceImage, request.maskImage);
+      if (hardMask) {
+        // The base already has the final canvas; a project ratio here could
+        // reframe the edit, so the model keeps the base image's proportions.
+        const { aspectRatio: _aspectRatio, ...hardMaskImageConfig } = request.generationConfig?.imageConfig || {};
+        try {
+          const hardMaskResult = await this.generate({
+            prompt: `${optimizedEditPrompt}\n\n${NANO_BANANA_3_HARD_MASK_NOTE}`,
+            images: [hardMask.base, hardMask.mask, ...(request.referenceImages || [])],
+            imageGenerationModel: request.imageGenerationModel,
+            promptOptimized: true,
+            skipPromptOptimization: true,
+            generationConfig: { ...request.generationConfig, imageConfig: hardMaskImageConfig },
+          } as InternalGeminiRequest);
+          if (hardMaskResult.images.length > 0) {
+            return optimizedEditPrompt !== adaptedEditPrompt
+              ? { ...hardMaskResult, optimizedPrompt: optimizedEditPrompt }
+              : hardMaskResult;
+          }
+          console.warn('[Nano Banana 3] Hard-mask edit returned no image; retrying with selection guidance.');
+        } catch (error) {
+          if (!this.isRejectedRequest(error)) throw error;
+          console.warn('[Nano Banana 3] Hard-mask edit was rejected; retrying with selection guidance.', error);
+        }
+      }
+    }
+
     return this.generate({
       prompt: optimizedEditPrompt,
       images,
@@ -1045,11 +1300,11 @@ export class GeminiService {
 
     if (wantsImage && this.usesNonStreamingImageGeneration(model)) {
       this.emitProgress(preparedRequest.generationConfig, 'generation', 5, 'Starting image model request...');
-      const response = await this.executeWithRetry(() =>
-        geminiRequest(model, 'generateContent', {
-          contents,
-          generationConfig,
-        }, { signal: preparedRequest.generationConfig?.abortSignal })
+      const response = await this.requestImageContent(
+        model,
+        contents,
+        generationConfig,
+        preparedRequest.generationConfig?.abortSignal
       );
       this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
       const parsed = this.parseResponse(response);
@@ -1345,7 +1600,7 @@ export class GeminiService {
           : `Attached images: image 1 is the primary source/current image, and images 2-${imageCount} are secondary references.`;
     const modelName = context.imageGenerationModel === 'chatgpt-images-2-5'
       ? 'ChatGPT Images 2.5'
-      : 'Nano Banana Pro / Gemini image';
+      : 'Nano Banana 3';
     const originalUserLine = context.originalUserPrompt?.trim()
       ? `Original user request, before app expansion:\n${this.truncatePromptForOptimizer(context.originalUserPrompt.trim(), 1800)}`
       : '';
@@ -1451,8 +1706,18 @@ export class GeminiService {
     return parsed;
   }
 
-  private buildContents(request: GeminiRequest): Array<{ role: 'user'; parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> }> {
-    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+  private toImagePart(image: ImageData): GeminiContentPart {
+    if (!image.referenceType) {
+      return { inlineData: { mimeType: image.mimeType, data: image.base64 } };
+    }
+    return {
+      inlineData: { mimeType: image.mimeType, data: image.base64 },
+      imageMetadata: { referenceType: image.referenceType === 'mask' ? 'MASK' : 'BASE_IMAGE' },
+    };
+  }
+
+  private buildContents(request: GeminiRequest): Array<{ role: 'user'; parts: GeminiContentPart[] }> {
+    const parts: GeminiContentPart[] = [];
     const attachments = request.attachments || [];
     const hasNonImageAttachment = attachments.some((attachment) => !attachment.mimeType.startsWith('image/'));
 
@@ -1463,7 +1728,7 @@ export class GeminiService {
       }
       if (request.images) {
         for (const image of request.images) {
-          parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } });
+          parts.push(this.toImagePart(image));
         }
       }
     } else {
@@ -1474,7 +1739,7 @@ export class GeminiService {
       }
       if (request.images) {
         for (const image of request.images) {
-          parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } });
+          parts.push(this.toImagePart(image));
         }
       }
       if (request.prompt) parts.push({ text: request.prompt });
@@ -1489,6 +1754,9 @@ export class GeminiService {
     defaultModalities: Array<'TEXT' | 'IMAGE'>,
     model = this.model
   ): Record<string, any> {
+    if (isNanoBanana3Model(model)) {
+      return this.buildNanoBanana3GenerationConfig(config, defaultModalities);
+    }
     const requestedModalities = config?.responseModalities || defaultModalities;
     const normalizedConfig = this.normalizeThinkingConfig(model, {
       ...(config || {}),
@@ -1526,8 +1794,53 @@ export class GeminiService {
     return result;
   }
 
+  /**
+   * Nano Banana 3 generateContent shape: responseModalities must name IMAGE
+   * (an empty list means text only), imageConfig carries plain strings, and
+   * thinking is controlled by thinkingLevel. maxOutputTokens is rejected for
+   * image models, so it is never forwarded.
+   */
+  private buildNanoBanana3GenerationConfig(
+    config: GenerationConfig | undefined,
+    defaultModalities: Array<'TEXT' | 'IMAGE'>
+  ): Record<string, any> {
+    const {
+      abortSignal: _abortSignal,
+      responseFormat,
+      openAI: _openAI,
+      imageConfig,
+      responseModalities,
+      thinkingConfig,
+      onProgress: _onProgress,
+      maxOutputTokens: _maxOutputTokens,
+      ...rest
+    } = config || {};
+    const source = responseFormat?.image || imageConfig;
+    const isUpscale = source?.task === 'upscale';
+    const modalities = isUpscale ? ['IMAGE'] : responseModalities || defaultModalities;
+    const result: Record<string, any> = { ...rest, responseModalities: modalities };
+
+    const level = thinkingConfig?.thinkingLevel?.toUpperCase();
+    if (level && !isUpscale) {
+      // Nano Banana 3 accepts MINIMAL, MEDIUM and HIGH; thinking cannot be disabled.
+      result.thinkingConfig = { thinkingLevel: level === 'LOW' ? 'MINIMAL' : level };
+    }
+
+    if (modalities.includes('IMAGE') && source) {
+      const nextImageConfig: Record<string, string> = {};
+      if (source.task) nextImageConfig.task = source.task === 'upscale' ? 'UPSCALE' : 'SVG_LAYERING';
+      // Upscale keeps the input framing; a ratio is rejected with 400.
+      if (source.aspectRatio && !isUpscale) nextImageConfig.aspectRatio = source.aspectRatio;
+      if (source.imageSize) nextImageConfig.imageSize = source.imageSize;
+      if (source.background) nextImageConfig.background = source.background.toUpperCase();
+      if (Object.keys(nextImageConfig).length > 0) result.imageConfig = nextImageConfig;
+    }
+
+    return result;
+  }
+
   private usesNonStreamingImageGeneration(model: string): boolean {
-    return this.usesGemini3ImageApiShape(model);
+    return this.usesGemini3ImageApiShape(model) || isNanoBanana3Model(model);
   }
 
   private usesResponseFormatImageConfig(model: string): boolean {

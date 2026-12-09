@@ -264,7 +264,7 @@ const normalizeGenerationModeValue = (value: unknown): GenerationMode | null => 
 const getImageGenerationModelLabel = (model: ImageGenerationModel) =>
   model === 'chatgpt-images-2-5'
     ? 'ChatGPT Images 2.5'
-    : 'Nano Banana Pro';
+    : 'Nano Banana 3';
 
 const APP_LANGUAGE_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -3206,7 +3206,7 @@ export const buildAppAssistantActionContext = (
     'Only use the exact action types and paths listed below.',
     `set_mode can switch to: ${GENERATION_MODES.join(', ')}`,
     `set_language can switch the app language. Allowed values: ${APP_LANGUAGE_OPTIONS.map((language) => `${language.code} (${getAppLanguageLabel(language.code)})`).join(', ')}.`,
-    `set_image_generation_model can switch the top-bar Image Model. Current: ${state.imageGenerationModel}. Allowed values: ${IMAGE_GENERATION_MODELS.join(', ')}. Nano Banana Pro is the primary choice for new photorealistic architectural renderings, 3D/CAD/sketch-to-render transformations, color, HDR feel, tone, lighting, atmosphere, and render polish. ChatGPT Images 2.5 is best for specific edits to existing or already rendered images, precision, preservation, masks/selections, object or material changes, and text-heavy images when the gateway has an OPENAI_API_KEY configured.`,
+    `set_image_generation_model can switch the top-bar Image Model. Current: ${state.imageGenerationModel}. Allowed values: ${IMAGE_GENERATION_MODELS.join(', ')}. Nano Banana 3 is the primary choice for new photorealistic architectural renderings, 3D/CAD/sketch-to-render transformations, color, HDR feel, tone, lighting, atmosphere, and render polish. ChatGPT Images 2.5 is the Visual Edit default and is best for specific edits to existing or already rendered images, precision, preservation, masks/selections, object or material changes, and text-heavy images when the gateway has an OPENAI_API_KEY configured. Nano Banana 3 can also be chosen in Visual Edit, where it edits with a native hard mask, and it supports 8K output, transparent backgrounds, and a content-locked native upscale.`,
     'add_custom_style creates and selects a custom style preset. Use value as an object with name, description, and optional arrays: architectureVocabulary, materials, secondaryMaterials, avoidMaterials, lighting, avoidLighting, camera, framing, quality, atmosphere, detail, plus optional previewUrl.',
     `set_style can choose an existing style id. Current: ${state.activeStyleId}. Available styles: ${styleOptions}`,
     'set_masterplan_zones replaces the Masterplan zone list. Use value as an array of objects with name, type, color, selected, and optional areaHa.',

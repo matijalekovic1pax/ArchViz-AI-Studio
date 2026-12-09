@@ -233,7 +233,7 @@ function assertSourceContract() {
   assert.match(visualExtendSource, /export const getVisualExtendCanvasLayout = /, 'visual extend canvas sizing must be shared between UI and generation');
   assert.match(visualExtendSource, /extendsLeft[\s\S]*offsetX = extendsLeft[\s\S]*extraWidth/, 'left outpaint must offset the protected source into the expanded canvas');
   assert.match(visualExtendSource, /extendsTop[\s\S]*offsetY = extendsTop[\s\S]*extraHeight/, 'top outpaint must offset the protected source into the expanded canvas');
-  assert.match(storeSource, /workflow\.activeTool !== 'extend'\) return VISUAL_EDIT_IMAGE_MODEL/, 'visual edit model lock must relax only for the extend tool');
+  assert.match(storeSource, /return workflow\.visualEditImageGenerationModel \?\? VISUAL_EDIT_IMAGE_MODEL/, 'localized visual edit tools must follow their own model choice, defaulting to GPT Images');
   assert.match(storeSource, /case 'SET_IMAGE':[\s\S]*clearVisualSelectionSession\(state\.workflow\)/, 'changing source images must clear revision-bound selections');
   assert.match(storeSource, /clearVisualSelectionDerivedArtifacts\(normalizeWorkflow\(action\.payload\.workflow\)\)/, 'project import must discard serialized raster selection caches');
   assert.match(storeSource, /visualExtend:[\s\S]*imageGenerationModel: DEFAULT_IMAGE_GENERATION_MODEL/, 'extend must default to the Nano Banana image model');

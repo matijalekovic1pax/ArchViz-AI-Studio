@@ -14,9 +14,19 @@ export const UpscalePanel = () => {
     [dispatch]
   );
 
-  const resolutionOptions: Array<{ value: '2k' | '4k'; label: string; title?: string }> = [
+  const isNanoBanana3 = wf.upscaleMode === 'resolution' && state.imageGenerationModel === 'nano-banana';
+  const isNativeUpscale = isNanoBanana3 && wf.upscaleEngine !== 'enhance';
+  const resolutionOptions: Array<{ value: '2k' | '4k' | '8k'; label: string; title?: string }> = [
     { value: '2k', label: '2K' },
     { value: '4k', label: '4K' },
+    ...(isNanoBanana3
+      ? [{ value: '8k' as const, label: '8K', title: 'Nano Banana 3 only. Works best from a source of at least 2K.' }]
+      : []),
+  ];
+
+  const engineOptions = [
+    { value: 'native', label: 'Native' },
+    { value: 'enhance', label: 'Enhance' },
   ];
 
   const modeOptions = [
@@ -29,10 +39,12 @@ export const UpscalePanel = () => {
     updateWf({ upscaleMode });
     if (upscaleMode === 'ai-slop') {
       dispatch({ type: 'SET_IMAGE_GENERATION_MODEL', payload: AI_SLOP_UPSCALE_IMAGE_MODEL });
+      // AI Slop runs on GPT Images, which tops out at 4K.
+      if (state.output.resolution === '8k') dispatch({ type: 'UPDATE_OUTPUT', payload: { resolution: '4k' } });
     }
   };
 
-  const handleResolutionChange = (resolution: '2k' | '4k') => {
+  const handleResolutionChange = (resolution: '2k' | '4k' | '8k') => {
     if (resolution === state.output.resolution) return;
     dispatch({ type: 'UPDATE_OUTPUT', payload: { resolution } });
   };
@@ -56,6 +68,25 @@ export const UpscalePanel = () => {
           </p>
         )}
       </div>
+
+      {isNanoBanana3 && (
+        <div>
+          <label className="text-xs text-foreground-muted mb-2 block font-bold uppercase tracking-wider">
+            Engine
+          </label>
+          <SegmentedControl
+            value={wf.upscaleEngine}
+            options={engineOptions}
+            onChange={(upscaleEngine: 'native' | 'enhance') => updateWf({ upscaleEngine })}
+            className="w-full"
+          />
+          <p className="mt-2 text-[10px] leading-relaxed text-foreground-muted">
+            {isNativeUpscale
+              ? 'Nano Banana 3 re-samples the image to the target size without changing its content or framing. The enhancement controls do not apply.'
+              : 'Regenerates the image at the target size, guided by the enhancement controls below.'}
+          </p>
+        </div>
+      )}
 
       {/* Resolution */}
       <div>
@@ -83,6 +114,7 @@ export const UpscalePanel = () => {
       </div>
 
       {/* Enhancement Sliders */}
+      {!isNativeUpscale && (
       <div>
         <label className="text-xs text-foreground-muted mb-2 block font-bold uppercase tracking-wider">
           Enhancement
@@ -142,6 +174,7 @@ export const UpscalePanel = () => {
           </div>
         </div>
       </div>
+      )}
 
     </div>
   );

@@ -53,10 +53,10 @@
     "modelSelector": {
       "title": "Modèle d'Image",
       "nano": {
-        "label": "Nano Banana Pro",
-        "shortLabel": "Nano Pro",
-        "description": "Idéal pour rendus photoréalistes professionnels, couleur, ton HDR, lumière et atmosphère.",
-        "bestFor": "Pour polir les rendus"
+        "label": "Nano Banana 3",
+        "shortLabel": "Nano 3",
+        "description": "Idéal pour les rendus photoréalistes, la lumière et l'atmosphère, les retouches à masque natif, les fonds transparents et une sortie jusqu'à 8K.",
+        "bestFor": "Pour les rendus et les retouches masquées"
       },
       "chatgpt": {
         "label": "ChatGPT Images 2.5",

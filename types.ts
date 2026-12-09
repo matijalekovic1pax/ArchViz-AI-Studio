@@ -84,7 +84,7 @@ export const IMAGE_GENERATION_MODELS: readonly ImageGenerationModel[] = [
  * mislabels every message the moment an id changes.
  */
 export const IMAGE_GENERATION_MODEL_LABELS: Readonly<Record<ImageGenerationModel, string>> = {
-  'nano-banana': 'Nano Banana',
+  'nano-banana': 'Nano Banana 3',
   'chatgpt-images-2-5': 'GPT Image',
 };
 
@@ -482,6 +482,12 @@ export interface WorkflowSettings {
 
   // 4. Visual Edit
   activeTool: 'select' | 'material' | 'lighting' | 'object' | 'sky' | 'remove' | 'replace' | 'adjust' | 'extend' | 'background' | 'people';
+  /**
+   * Model for the localized Visual Edit tools (every tool except Extend and
+   * Adjust, which keep their own). GPT Images by default; Nano Banana 3 edits
+   * with a native hard mask.
+   */
+  visualEditImageGenerationModel: ImageGenerationModel;
   visualPrompt: string; // The specific prompt for the active operation
   visualReferenceImage: string | null;
   visualSelection: {
@@ -870,6 +876,12 @@ export interface WorkflowSettings {
 
   // 8. Upscale
   upscaleMode: 'resolution' | 'ai-slop';
+  /**
+   * Resolution-mode engine when Nano Banana 3 is selected. `native` uses the
+   * model's content-locked upscale task (no prompt, identical framing);
+   * `enhance` regenerates with the sharpness and clarity controls.
+   */
+  upscaleEngine: 'native' | 'enhance';
   upscaleFactor: '2x' | '4x' | '8x';
   upscaleSharpness: number;
   upscaleClarity: number;
@@ -1658,7 +1670,8 @@ export interface ContextState {
 }
 
 export interface OutputState {
-  resolution: '2k' | '4k' | 'custom';
+  /** 8k is Nano Banana 3 only; other models render it at 4K. */
+  resolution: '2k' | '4k' | '8k' | 'custom';
   customResolution: { width: number; height: number };
   aspectRatio: '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
   customAspectRatio: { width: number; height: number };

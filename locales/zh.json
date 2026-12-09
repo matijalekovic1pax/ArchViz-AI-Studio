@@ -53,10 +53,10 @@
     "modelSelector": {
       "title": "图像模型",
       "nano": {
-        "label": "Nano Banana Pro",
-        "shortLabel": "Nano Pro",
-        "description": "适合专业照片级渲染、色彩、HDR 色调、光照和氛围。",
-        "bestFor": "用于渲染润色"
+        "label": "Nano Banana 3",
+        "shortLabel": "Nano 3",
+        "description": "适合照片级渲染、光照与氛围、原生硬蒙版编辑、透明背景，以及最高 8K 输出。",
+        "bestFor": "用于渲染和蒙版编辑"
       },
       "chatgpt": {
         "label": "ChatGPT Images 2.5",

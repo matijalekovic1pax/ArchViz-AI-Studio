@@ -1155,7 +1155,7 @@ export function adaptPromptForImageGenerationModel(
   }
 
   return [
-    'Model: Nano Banana Pro / Gemini 3 Pro Image.',
+    'Model: Nano Banana 3.',
     instructionLabel,
     'Use this as a short natural-language creative brief, not a keyword stack.',
     `Task: ${intent.task}`,
@@ -4996,7 +4996,12 @@ function generateExplodedPrompt(state: AppState): string {
     'white': 'a clean white background',
     'gray': 'a neutral gray background',
     'black': 'a clean black background with readable contrast',
-    'transparent': 'a clean pure white background for compositing',
+    // Nano Banana 3 renders real alpha (imageConfig.background TRANSPARENT);
+    // other models get a clean white plate to key out. The wording avoids the
+    // phrase the white-background sanitizer rewrites.
+    'transparent': state.imageGenerationModel === 'nano-banana'
+      ? 'a fully see-through alpha background with no backdrop, floor fill, or vignette, ready for compositing'
+      : 'a clean pure white background for compositing',
   };
   parts.push(`Render against ${bgDesc[output.background] || output.background}.`);
   parts.push(`Output target: ${output.resolution}${output.exportLayers ? ', layer-friendly diagram organization' : ''}.`);
