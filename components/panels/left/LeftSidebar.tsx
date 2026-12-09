@@ -5,7 +5,7 @@ import { useAppStore } from '../../../store';
 import {
   Palette, FileCode, Map, Eraser, Layers, RectangleVertical,
   Pencil, Maximize, PenTool, Video, Sparkles, ClipboardCheck, Camera, Orbit,
-  ChevronsLeft, ChevronsRight, Languages, FileDown, UserCircle, Combine, Columns2
+  ChevronsLeft, ChevronsRight, Languages, FileDown, UserCircle, Combine, Columns2, SquareStack
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { GenerationMode } from '../../../types';
@@ -28,6 +28,7 @@ import { LeftCvConvertPanel } from './LeftCvConvertPanel';
 import { LeftBilingualContractPanel } from './LeftBilingualContractPanel';
 import { LeftPdfCompressionPanel } from './LeftPdfCompressionPanel';
 import { LeftHeadshotPanel } from './LeftHeadshotPanel';
+import { LeftLayersPanel } from './LeftLayersPanel';
 
 // --- Workflow Navigation ---
 const WORKFLOWS: { id: GenerationMode; labelKey: string; icon: React.ElementType }[] = [
@@ -47,6 +48,7 @@ const WORKFLOWS: { id: GenerationMode; labelKey: string; icon: React.ElementType
   { id: 'render-sketch', labelKey: 'workflows.renderSketch', icon: Pencil },
   { id: 'multi-angle', labelKey: 'workflows.multiAngle', icon: Camera },
   { id: 'upscale', labelKey: 'workflows.upscale', icon: Maximize },
+  { id: 'layers', labelKey: 'workflows.layers', icon: SquareStack },
   { id: 'img-to-cad', labelKey: 'workflows.imgToCad', icon: PenTool },
   { id: 'video', labelKey: 'workflows.video', icon: Video },
   { id: 'headshot', labelKey: 'workflows.headshot', icon: UserCircle },
@@ -83,6 +85,7 @@ export const LeftSidebar: React.FC = () => {
       case 'img-to-cad': return <LeftImageToCADPanel />;
       case 'video': return <LeftVideoPanel />;
       case 'headshot': return <LeftHeadshotPanel />;
+      case 'layers': return <LeftLayersPanel />;
       default: return <LeftRender3DPanel />;
     }
   };

@@ -92,7 +92,8 @@
     "generateOutputFirst": "Générer la sortie d'abord",
     "translateDocument": "Traduire le Document",
     "cancel": "Annuler",
-    "compressPdfs": "Compresser les PDF"
+    "compressPdfs": "Compresser les PDF",
+    "extractLayers": "Extraire les calques"
   },
   "modes": {
     "render3d": "Rendu 3D",
@@ -385,7 +386,8 @@
     "multiAngle": "Multi-Angle",
     "upscale": "Agrandisseur d'Image",
     "imgToCad": "Image vers CAD",
-    "video": "Studio Video"
+    "video": "Studio Video",
+    "layers": "Calques et détourage"
   },
   "leftSidebar": {
     "collapse": "Reduire la barre",
@@ -976,6 +978,10 @@
     "pdfCompression": {
       "title": "Compression PDF",
       "description": "Mettez des PDF en file, pr?visualisez et t?l?chargez les versions compress?es."
+    },
+    "layers": {
+      "title": "Calques et détourage",
+      "description": "Séparez les images en calques, détourez des objets ou convertissez-les en SVG à calques avec Nano Banana 3."
     }
   },
   "sceneCompose": {

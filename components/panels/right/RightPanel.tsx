@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../../../store';
 import {
   Box, FileCode, Grid, Eraser, Layers, RectangleVertical, Pencil, Maximize2, Video, CheckCircle2, Settings,
-  ChevronsRight, ChevronsLeft, HelpCircle, Sparkle, Wrench, Brush, X, Info, Camera, Languages, FileDown, FileStack, UserCircle, Combine, Orbit, Columns2
+  ChevronsRight, ChevronsLeft, HelpCircle, Sparkle, Wrench, Brush, X, Info, Camera, Languages, FileDown, FileStack, UserCircle, Combine, Orbit, Columns2, SquareStack
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { Render3DPanel } from './Render3DPanel';
@@ -24,6 +24,7 @@ import { CvConvertPanel } from './CvConvertPanel';
 import { BilingualContractPanel } from './BilingualContractPanel';
 import { PdfCompressionPanel } from './PdfCompressionPanel';
 import { HeadshotPanel } from './HeadshotPanel';
+import { LayersPanel } from './LayersPanel';
 import { SceneComposePanel } from './SceneComposePanel';
 
 export const RightPanel: React.FC = () => {
@@ -193,6 +194,12 @@ export const RightPanel: React.FC = () => {
         PanelIcon = UserCircle;
         panelDescription = 'Generate professional and custom team headshots from reference photos.';
         panelContent = <HeadshotPanel />;
+        break;
+      case 'layers':
+        panelTitle = t('rightPanel.layers.title');
+        PanelIcon = SquareStack;
+        panelDescription = t('rightPanel.layers.description');
+        panelContent = <LayersPanel />;
         break;
       default:
         panelTitle = t('rightPanel.settings.title');

@@ -19,7 +19,8 @@ export type GenerationMode =
   | 'bilingual-contract'
   | 'cv-convert'
   | 'pdf-compression'
-  | 'headshot';
+  | 'headshot'
+  | 'layers';
 
 /** Every GenerationMode, for validating values that arrive from outside the app. */
 export const GENERATION_MODES: readonly GenerationMode[] = [
@@ -43,6 +44,7 @@ export const GENERATION_MODES: readonly GenerationMode[] = [
   'cv-convert',
   'pdf-compression',
   'headshot',
+  'layers',
 ];
 
 /** Geometry of a site capture, for mapping between capture pixels and coordinates. */
@@ -882,6 +884,9 @@ export interface WorkflowSettings {
    * `enhance` regenerates with the sharpness and clarity controls.
    */
   upscaleEngine: 'native' | 'enhance';
+
+  /** Layers & Cutout mode (Nano Banana 3 only). */
+  layers: LayerExtractionSettings;
   upscaleFactor: '2x' | '4x' | '8x';
   upscaleSharpness: number;
   upscaleClarity: number;
@@ -1667,6 +1672,29 @@ export interface ContextState {
   noIrrelevantProps: boolean;
   architectureDominant: boolean;
   contextSubtlety: number;
+}
+
+/** One image returned by the Layers & Cutout mode. */
+export interface LayerExtractionResult {
+  id: string;
+  label: string;
+  dataUrl: string;
+  mimeType: string;
+}
+
+export interface LayerExtractionSettings {
+  /** layers: stacked full-canvas layers; cutout: one transparent PNG per object; svg: layered vector. */
+  operation: 'layers' | 'cutout' | 'svg';
+  /** 3-6, background included. */
+  layerCount: number;
+  /** Optional names for the foreground layers, one per line or comma separated. */
+  layerNames: string;
+  /** Objects to cut out, one per line or comma separated. */
+  objects: string;
+  instructions: string;
+  results: LayerExtractionResult[];
+  /** Source the current results were extracted from. */
+  resultsSource: string | null;
 }
 
 export interface OutputState {

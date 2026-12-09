@@ -197,6 +197,7 @@ const GENERATION_MODES: readonly GenerationMode[] = [
   'cv-convert',
   'pdf-compression',
   'headshot',
+  'layers',
 ] as const;
 
 const GENERATION_MODE_ALIASES: Record<string, GenerationMode> = {
@@ -244,6 +245,14 @@ const GENERATION_MODE_ALIASES: Record<string, GenerationMode> = {
   'pdf compressor': 'pdf-compression',
   'pdf compression': 'pdf-compression',
   headshots: 'headshot',
+  layers: 'layers',
+  'layer extraction': 'layers',
+  'layers and cutout': 'layers',
+  cutout: 'layers',
+  cutouts: 'layers',
+  'cut out': 'layers',
+  segmentation: 'layers',
+  'layered svg': 'layers',
 };
 
 const normalizeGenerationModeValue = (value: unknown): GenerationMode | null => {
@@ -332,6 +341,7 @@ const WORKFLOW_MODE_PATH_PREFIXES: Record<GenerationMode, readonly string[]> = {
   'cv-convert': ['cvConversion'],
   'pdf-compression': ['pdfCompression'],
   headshot: ['headshot'],
+  layers: ['layers'],
 };
 
 const WORKFLOW_DYNAMIC_SKIP_PREFIXES = [
@@ -1012,6 +1022,11 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   materialValidation('checks.productRefs', 'Product reference check', 'boolean'),
   materialValidation('checks.quantities', 'Quantity check', 'boolean'),
 
+  workflow('layers.operation', 'Layers & Cutout operation', 'string', ['layers'], { values: ['layers', 'cutout', 'svg'] }),
+  workflow('layers.layerCount', 'Number of layers (background included)', 'number', ['layers'], { min: 3, max: 6 }),
+  workflow('layers.layerNames', 'Foreground layer names, one per line', 'string', ['layers']),
+  workflow('layers.objects', 'Objects to cut out, one per line', 'string', ['layers']),
+  workflow('layers.instructions', 'Extra layer extraction guidance', 'string', ['layers']),
   workflow('headshot.style', 'Headshot style', 'string', ['headshot'], { values: ['professional', 'website-custom'] }),
   workflow('headshot.tone', 'Headshot tone', 'string', ['headshot'], {
     values: ['formal', 'smart-casual', 'casual', 'creative'],

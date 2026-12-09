@@ -92,7 +92,8 @@
     "generateRender": "Generar Renderizado",
     "generateOutputFirst": "Generar salida primero",
     "translateDocument": "Traducir Documento",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "extractLayers": "Extraer capas"
   },
   "modes": {
     "render3d": "Renderizado 3D",
@@ -386,7 +387,8 @@
     "multiAngle": "Multi-Ángulo",
     "upscale": "Ampliador de Imagen",
     "imgToCad": "Imagen a CAD",
-    "video": "Estudio de Video"
+    "video": "Estudio de Video",
+    "layers": "Capas y recortes"
   },
   "leftSidebar": {
     "collapse": "Contraer barra",
@@ -977,6 +979,10 @@
     "pdfCompression": {
       "title": "Compresi?n de PDF",
       "description": "Encola PDFs, previsualiza y descarga las versiones comprimidas."
+    },
+    "layers": {
+      "title": "Capas y recortes",
+      "description": "Divide imágenes en capas, recorta objetos o conviértelas en un SVG por capas con Nano Banana 3."
     }
   },
   "sceneCompose": {

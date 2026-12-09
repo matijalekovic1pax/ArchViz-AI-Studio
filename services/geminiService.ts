@@ -53,7 +53,7 @@ const OPENAI_IMAGE_MAX_EDGE = 3840;
 const OPENAI_IMAGE_MIN_PIXELS = 655_360;
 const OPENAI_IMAGE_MAX_PIXELS = 8_294_400;
 
-export type ImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+export type ImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'image/svg+xml';
 
 export interface GeminiConfig {
   model?: string;
@@ -239,6 +239,22 @@ export interface BatchTextResult {
 export interface BatchTextOptions {
   displayName?: string;
   pollIntervalMs?: number;
+}
+
+export type ImageLayerOperation = 'layers' | 'cutout' | 'svg';
+
+export interface ImageLayerExtractionRequest {
+  image: ImageData;
+  operation: ImageLayerOperation;
+  /** `layers` only: 3-6, background included. */
+  layerCount?: number;
+  /** `layers` only: names for layers 1..n (layer 0 is always the background). */
+  layerNames?: string[];
+  /** `cutout` only: objects to segment, one output each, in order. */
+  objects?: string[];
+  instructions?: string;
+  abortSignal?: AbortSignal;
+  onProgress?: ImageGenerationProgressCallback;
 }
 
 export interface ImageEditRequest {
@@ -881,6 +897,85 @@ export class GeminiService {
     this.emitProgress(progressConfig, 'image-transfer', 35, 'Receiving upscaled image...');
     const parsed = this.parseResponse(response);
     this.emitProgress(progressConfig, 'image-transfer', 100, 'Image transfer complete.');
+    this.emitProgress(progressConfig, 'complete', 100);
+    return parsed;
+  }
+
+  /**
+   * Nano Banana 3 image decomposition, run on one source image:
+   * - `layers`: 3-6 full-canvas layers, layer 0 the filled-in background and
+   *   the rest transparent PNGs that restack into the original.
+   * - `cutout`: one transparent cutout per named object, in the order given.
+   * - `svg`: the svg-layering task, a layered SVG plus a PNG preview.
+   * The model does not always return exactly the number of images asked for,
+   * so callers label whatever comes back in order.
+   */
+  async extractImageLayers(request: ImageLayerExtractionRequest): Promise<GeminiResponse> {
+    const { image, operation } = request;
+    const aspectRatio = image.width && image.height ? closestImageAspectRatio(image.width, image.height) : undefined;
+    const progressConfig: GenerationConfig = { onProgress: request.onProgress };
+    const extra = request.instructions?.trim() ? ` Additional guidance: ${request.instructions.trim()}` : '';
+    let prompt: string;
+    let config: GenerationConfig;
+
+    if (operation === 'cutout') {
+      const objects = (request.objects || []).map((item) => item.trim()).filter(Boolean);
+      if (objects.length === 0) throw new GeminiError('Name at least one object to cut out.');
+      prompt = [
+        `Segment the following object${objects.length > 1 ? 's' : ''} from this image and return one image per object in this exact order:`,
+        objects.map((object, index) => `${index + 1}. ${object}`).join('\n'),
+        'Each image keeps the full source canvas, shows only that object at its exact source position, scale and appearance with clean, accurate edges, and makes every other pixel fully transparent. Do not restyle, relight or complete the object.' + extra,
+      ].join('\n');
+      config = {
+        thinkingConfig: { thinkingLevel: 'high' },
+        imageConfig: { background: 'transparent', imageSize: '2K', ...(aspectRatio ? { aspectRatio } : {}) },
+      };
+    } else if (operation === 'svg') {
+      prompt = 'Convert this image into a clean layered SVG, with each distinct shape, surface and element on its own named group, preserving the composition, proportions and colours.' + extra;
+      config = {
+        thinkingConfig: { thinkingLevel: 'medium' },
+        imageConfig: { task: 'svg-layering' },
+      };
+    } else {
+      const count = Math.min(6, Math.max(3, Math.round(request.layerCount || 4)));
+      const names = (request.layerNames || []).map((item) => item.trim()).filter(Boolean).slice(0, count - 1);
+      const namedLayers = ['the complete background', ...names].map((name, index) => `Layer ${index}: ${name}`);
+      const firstUnnamed = names.length + 1;
+      if (firstUnnamed < count) {
+        namedLayers.push(firstUnnamed === count - 1
+          ? `Layer ${firstUnnamed}: the remaining foreground elements`
+          : `Layers ${firstUnnamed}-${count - 1}: the remaining foreground elements, nearest last`);
+      }
+      const order = namedLayers.join('\n');
+      prompt = [
+        `Decompose this image into ${count} full-canvas layers and return one image per layer, in order:`,
+        order,
+        'Layer 0 is the whole background with every foreground element removed and the revealed areas filled in naturally. Every other layer contains only its elements, at their exact source position and scale, on a fully transparent background. Stacking all layers in order must recreate the original image. Do not restyle or relight anything.' + extra,
+      ].join('\n');
+      config = {
+        thinkingConfig: { thinkingLevel: 'high' },
+        imageConfig: { background: 'auto', imageSize: '2K', ...(aspectRatio ? { aspectRatio } : {}) },
+      };
+    }
+
+    const contents = this.buildContents({ prompt, images: [image] });
+    const generationConfig = this.buildGenerationConfig(config, ['TEXT', 'IMAGE'], NANO_BANANA_3_MODEL);
+
+    this.emitProgress(progressConfig, 'generation', 5, 'Starting layer extraction...');
+    const response = await this.requestImageContent(NANO_BANANA_3_MODEL, contents, generationConfig, request.abortSignal);
+    this.emitProgress(progressConfig, 'image-transfer', 35, 'Receiving layers...');
+    const parsed = this.parseResponse(response);
+
+    // The SVG can arrive as markup in a text part rather than an image part.
+    if (operation === 'svg' && !parsed.images.some((item) => item.mimeType === 'image/svg+xml')) {
+      const markup = parsed.text?.match(/<svg[\s\S]*<\/svg>/i)?.[0];
+      if (markup) {
+        const base64 = btoa(unescape(encodeURIComponent(markup)));
+        parsed.images.unshift({ base64, mimeType: 'image/svg+xml', dataUrl: `data:image/svg+xml;base64,${base64}` });
+      }
+    }
+
+    this.emitProgress(progressConfig, 'image-transfer', 100, 'Layer transfer complete.');
     this.emitProgress(progressConfig, 'complete', 100);
     return parsed;
   }

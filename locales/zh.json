@@ -92,7 +92,8 @@
     "generateRender": "生成渲染",
     "generateOutputFirst": "请先生成输出",
     "translateDocument": "翻译文档",
-    "cancel": "取消"
+    "cancel": "取消",
+    "extractLayers": "提取图层"
   },
   "modes": {
     "render3d": "3D 渲染",
@@ -385,7 +386,8 @@
     "upscale": "图像放大器",
     "imgToCad": "图像转 CAD",
     "video": "视频工作室",
-    "headshot": "头像工作室"
+    "headshot": "头像工作室",
+    "layers": "图层与抠图"
   },
   "leftSidebar": {
     "collapse": "折叠侧边栏",
@@ -980,6 +982,10 @@
     "headshot": {
       "title": "头像工作室",
       "description": "使用 AI 从参考照片生成专业和自定义团队头像。"
+    },
+    "layers": {
+      "title": "图层与抠图",
+      "description": "使用 Nano Banana 3 将图像拆分为图层、抠出物体，或转换为分层 SVG。"
     }
   },
   "sceneCompose": {

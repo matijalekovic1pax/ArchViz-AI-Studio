@@ -2542,6 +2542,106 @@ export function useGeneration(): UseGenerationReturn {
       updateProgress(start + ((end - start) * progress.progress) / 100);
     };
 
+    if (state.mode === 'layers') {
+      const settings = state.workflow.layers;
+      const sourceUrl = state.uploadedImage;
+      const fail = (message: string) => dispatch({
+        type: 'SET_APP_ALERT',
+        payload: { id: nanoid(), tone: 'error', message }
+      });
+      if (!sourceUrl) {
+        fail('Upload an image to the canvas first.');
+        return;
+      }
+      const splitList = (value: string) => value.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean);
+      const objects = splitList(settings.objects);
+      if (settings.operation === 'cutout' && objects.length === 0) {
+        fail('List at least one object to cut out, one per line.');
+        return;
+      }
+
+      dispatch({ type: 'SET_GENERATING', payload: true });
+      dispatch({ type: 'SET_PROGRESS', payload: 0 });
+      updateGenerationStage('preparing');
+      updateProgress(4);
+      try {
+        const source = ImageUtils.dataUrlToImageData(sourceUrl);
+        const layerNames = splitList(settings.layerNames);
+        const response = await service.extractImageLayers({
+          image: source,
+          operation: settings.operation,
+          layerCount: settings.layerCount,
+          layerNames,
+          objects,
+          instructions: settings.instructions,
+          abortSignal,
+          onProgress: updateImagePipelineProgress,
+        });
+        if (abortSignal.aborted) return;
+
+        // Results arrive in request order; the model may return more or fewer
+        // than asked, so any extras get a plain numbered label.
+        const labelFor = (index: number, mimeType: string): string => {
+          if (settings.operation === 'svg') {
+            return mimeType === 'image/svg+xml' ? 'Layered SVG' : 'Preview';
+          }
+          if (settings.operation === 'cutout') return objects[index] || `Cutout ${index + 1}`;
+          if (index === 0) return 'Layer 0 · Background';
+          return `Layer ${index}${layerNames[index - 1] ? ` · ${layerNames[index - 1]}` : ''}`;
+        };
+        const results = response.images.map((image, index) => ({
+          id: nanoid(),
+          label: labelFor(index, image.mimeType),
+          dataUrl: image.dataUrl,
+          mimeType: image.mimeType,
+        }));
+        if (results.length === 0) {
+          throw new Error(response.text?.trim() || 'Nano Banana 3 returned no layers. Try fewer layers or clearer object names.');
+        }
+
+        dispatch({
+          type: 'UPDATE_WORKFLOW',
+          payload: { layers: { ...settings, results, resultsSource: sourceUrl } }
+        });
+        const preview = results.find((item) => item.mimeType !== 'image/svg+xml') || results[0];
+        dispatch({
+          type: 'ADD_HISTORY',
+          payload: {
+            id: nanoid(),
+            timestamp: Date.now(),
+            thumbnail: preview.dataUrl,
+            prompt: settings.operation === 'cutout'
+              ? `Cutouts: ${objects.join(', ')}`
+              : settings.operation === 'svg'
+                ? 'Layered SVG'
+                : `${results.length} layers`,
+            attachments: [],
+            mode: state.mode,
+            settings: undefined
+          }
+        });
+        updateGenerationStage('complete');
+        updateProgress(100);
+        dispatch({
+          type: 'SET_APP_ALERT',
+          payload: {
+            id: nanoid(),
+            tone: 'success',
+            message: `Extracted ${results.length} ${settings.operation === 'cutout' ? 'cutout' : settings.operation === 'svg' ? 'file' : 'layer'}${results.length === 1 ? '' : 's'}.`
+          }
+        });
+      } catch (error) {
+        if ((error as DOMException)?.name !== 'AbortError' && !abortSignal.aborted) {
+          fail(error instanceof Error ? error.message : 'Layer extraction failed.');
+        }
+      } finally {
+        dispatch({ type: 'SET_GENERATING', payload: false });
+        dispatch({ type: 'SET_PROGRESS', payload: 0 });
+        dispatch({ type: 'SET_GENERATION_STAGE', payload: null });
+      }
+      return;
+    }
+
     const conversationReplyId = state.mode === 'generate-text' ? nanoid() : null;
     const conversationContext = buildGenerateContext(state.generateMessages, state.generateReferenceImage);
     if (conversationReplyId) {

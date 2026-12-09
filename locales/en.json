@@ -94,7 +94,8 @@
     "translateDocument": "Translate Document",
     "createBilingualContract": "Create Bilingual Contract",
     "convertCvs": "Convert CVs",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "extractLayers": "Extract Layers"
   },
   "modes": {
     "render3d": "3D Render",
@@ -462,7 +463,8 @@
     "upscale": "Image Upscaler",
     "imgToCad": "Image to CAD",
     "video": "Video Studio",
-    "headshot": "Headshot Studio"
+    "headshot": "Headshot Studio",
+    "layers": "Layers & Cutout"
   },
   "leftSidebar": {
     "collapse": "Collapse Sidebar",
@@ -1067,6 +1069,10 @@
     "headshot": {
       "title": "Headshot Studio",
       "description": "Generate professional and custom team headshots from reference photos using AI."
+    },
+    "layers": {
+      "title": "Layers & Cutout",
+      "description": "Split images into layers, cut out objects, or convert to a layered SVG with Nano Banana 3."
     }
   },
   "sceneCompose": {

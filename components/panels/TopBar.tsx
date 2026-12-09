@@ -705,7 +705,9 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
     : isAiSlopModelLocked
     ? AI_SLOP_UPSCALE_IMAGE_MODEL
     : state.imageGenerationModel || DEFAULT_IMAGE_GENERATION_MODEL;
-  const selectableImageGenerationModels: readonly ImageGenerationModel[] = isVisualEditModelLocked
+  const selectableImageGenerationModels: readonly ImageGenerationModel[] = state.mode === 'layers'
+    ? ['nano-banana']
+    : isVisualEditModelLocked
     ? [VISUAL_EDIT_IMAGE_MODEL]
     : IMAGE_GENERATION_MODELS;
   const getModelCopy = (model: ImageGenerationModel) => {
@@ -823,6 +825,7 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
       case 'document-translate': return t('generation.translateDocument');
       case 'bilingual-contract': return t('generation.createBilingualContract');
       case 'cv-convert': return t('generation.convertCvs');
+      case 'layers': return t('generation.extractLayers');
       default: return t('generation.generateRender');
     }
   };

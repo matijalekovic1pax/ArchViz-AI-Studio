@@ -195,6 +195,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   renderMode: normalizeRenderMode(workflow.renderMode),
   upscaleMode: workflow.upscaleMode === 'ai-slop' ? 'ai-slop' : 'resolution',
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
+  layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
   // Projects saved before Visual Edit had a model choice were GPT-only.
   visualEditImageGenerationModel: workflow.visualEditImageGenerationModel
     ? normalizeImageGenerationModel(workflow.visualEditImageGenerationModel)
@@ -260,6 +261,16 @@ const clearVisualSelectionDerivedArtifacts = (workflow: WorkflowSettings): Workf
   visualAutoSelecting: false,
 });
 
+const DEFAULT_LAYER_EXTRACTION_SETTINGS: WorkflowSettings['layers'] = {
+  operation: 'layers',
+  layerCount: 4,
+  layerNames: '',
+  objects: '',
+  instructions: '',
+  results: [],
+  resultsSource: null,
+};
+
 const shouldLockAiSlopModel = (mode: AppState['mode'], workflow: WorkflowSettings) =>
   mode === 'upscale' && workflow.upscaleMode === 'ai-slop';
 
@@ -269,6 +280,8 @@ const getLockedImageGenerationModel = (mode: AppState['mode'], workflow: Workflo
     return workflow.visualEditImageGenerationModel ?? VISUAL_EDIT_IMAGE_MODEL;
   }
   if (shouldLockAiSlopModel(mode, workflow)) return AI_SLOP_UPSCALE_IMAGE_MODEL;
+  // Layer decomposition, segmentation and SVG layering exist only on Nano Banana 3.
+  if (mode === 'layers') return 'nano-banana';
   return null;
 };
 
@@ -964,6 +977,7 @@ const initialWorkflow: WorkflowSettings = {
   // 8. Upscale
   upscaleMode: 'resolution',
   upscaleEngine: 'native',
+  layers: DEFAULT_LAYER_EXTRACTION_SETTINGS,
   upscaleFactor: '8x',
   upscaleSharpness: 50,
   upscaleClarity: 40,

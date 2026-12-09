@@ -549,6 +549,28 @@ export const APP_ASSISTANT_FEATURES: Record<GenerationMode, AppAssistantFeatureG
     watchOut: ['Do not use this to identify people.', 'Avoid inferring sensitive traits from portraits.'],
     suggestions: ['What reference photos should I upload?', 'Which headshot purpose should I choose?', 'How do I make team headshots consistent?'],
   },
+  layers: {
+    mode: 'layers',
+    title: 'Layers & Cutout',
+    summary: 'Split a render or photo into editable layers, cut out named objects as transparent PNGs, or convert it to a layered SVG, using Nano Banana 3.',
+    bestFor: ['compositing in Photoshop', 'presentation boards', 'swapping backgrounds', 'isolating furniture or people', 'diagram and graphic reuse'],
+    steps: [
+      'Upload the image to the canvas.',
+      'Choose Layers, Cutouts, or SVG.',
+      'For Layers set how many layers (3-6) and optionally name them; for Cutouts list the objects, one per line.',
+      'Extract, then download each result or all of them.',
+    ],
+    controls: ['operation', 'layer count', 'layer names', 'objects to cut out', 'extra guidance'],
+    specificGuidance: [
+      'This mode always runs on Nano Banana 3; the image model selector is fixed here.',
+      'Layers returns full-canvas images: layer 0 is the filled-in background and the rest are transparent PNGs that restack into the original.',
+      'Cutouts returns one transparent PNG per named object, in the order listed. Name concrete, visible objects.',
+      'SVG returns a layered vector file plus a PNG preview; it suits graphics, diagrams and flat illustrations better than photoreal renders.',
+      'The model may return a different number of images than requested; each result is labelled in order.',
+    ],
+    watchOut: ['Very small or heavily overlapping objects may cut out imperfectly.', 'SVG conversion simplifies photographic detail.'],
+    suggestions: ['How do I separate the building from the sky?', 'Cut out the people in this render', 'Which operation is best for a site plan?'],
+  },
 };
 
 export function getAppAssistantFeature(mode: GenerationMode): AppAssistantFeatureGuide {

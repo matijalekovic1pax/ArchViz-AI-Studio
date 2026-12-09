@@ -58,6 +58,7 @@ const WORKFLOW_LABEL_KEY_BY_MODE: Record<GenerationMode, string> = {
   'cv-convert': 'workflows.cvConvert',
   'pdf-compression': 'workflows.pdfCompression',
   'headshot': 'workflows.headshot',
+  'layers': 'workflows.layers',
 };
 
 const cleanNote = (value: string): string | undefined => {

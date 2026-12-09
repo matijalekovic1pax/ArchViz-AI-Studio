@@ -349,6 +349,7 @@ const ASSISTANT_MODE_ROUTES: Array<{ mode: GenerationMode; label: string; aliase
   { mode: 'bilingual-contract', label: 'Bilingual Contracts', aliases: ['bilingual contract', 'bilingual contracts', 'contract translator', 'two column contract'] },
   { mode: 'pdf-compression', label: 'PDF Compressor', aliases: ['pdf compressor', 'pdf compression'] },
   { mode: 'headshot', label: 'AI Headshots', aliases: ['headshot', 'headshots', 'ai headshots'] },
+  { mode: 'layers', label: 'Layers & Cutout', aliases: ['layers', 'layers and cutout', 'cutout', 'cutouts', 'cut out', 'segmentation', 'layered svg'] },
 ];
 
 const normalizeAssistantText = (text: string) =>
@@ -753,6 +754,14 @@ const getAssistantGenerationReadiness = (
       return state.workflow.pdfCompression.queue.length > 0
         ? { ready: true }
         : { ready: false, message: 'Add PDFs to the queue before compressing.' };
+    case 'layers':
+      if (!state.uploadedImage) {
+        return { ready: false, message: 'Upload an image to the canvas before extracting layers.' };
+      }
+      if (state.workflow.layers.operation === 'cutout' && !state.workflow.layers.objects.trim()) {
+        return { ready: false, message: 'List the objects to cut out, one per line.' };
+      }
+      return { ready: true };
     case 'upscale':
       return state.workflow.upscaleBatch.length > 0 || Boolean(state.uploadedImage)
         ? { ready: true }

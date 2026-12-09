@@ -37,7 +37,8 @@ import {
   Columns,
   Download,
   Orbit,
-  Columns2
+  Columns2,
+  SquareStack
 } from 'lucide-react';
 import { useAppStore } from '../../../store';
 import { cn } from '../../../lib/utils';
@@ -66,6 +67,7 @@ import { LeftCvConvertPanel } from '../left/LeftCvConvertPanel';
 import { LeftBilingualContractPanel } from '../left/LeftBilingualContractPanel';
 import { LeftPdfCompressionPanel } from '../left/LeftPdfCompressionPanel';
 import { LeftHeadshotPanel } from '../left/LeftHeadshotPanel';
+import { LeftLayersPanel } from '../left/LeftLayersPanel';
 import { Render3DPanel } from '../right/Render3DPanel';
 import { CadToRenderPanel } from '../right/CadToRenderPanel';
 import { MasterplanPanel } from '../right/MasterplanPanel';
@@ -84,6 +86,7 @@ import { BilingualContractPanel } from '../right/BilingualContractPanel';
 import { PdfCompressionPanel } from '../right/PdfCompressionPanel';
 import { SceneComposePanel } from '../right/SceneComposePanel';
 import { HeadshotPanel } from '../right/HeadshotPanel';
+import { LayersPanel } from '../right/LayersPanel';
 
 export type MobilePanelType = 'workflow' | 'source' | 'setup' | 'tune' | 'settings' | 'output' | null;
 
@@ -113,6 +116,7 @@ const MOBILE_WORKFLOWS: WorkflowItem[] = [
   { id: 'img-to-cad', labelKey: 'workflows.imgToCad', icon: PenTool },
   { id: 'video', labelKey: 'workflows.video', icon: Video },
   { id: 'headshot', labelKey: 'workflows.headshot', icon: UserCircle },
+  { id: 'layers', labelKey: 'workflows.layers', icon: SquareStack },
 ];
 
 const renderLeftPanel = (mode: GenerationMode) => {
@@ -136,6 +140,7 @@ const renderLeftPanel = (mode: GenerationMode) => {
     case 'img-to-cad': return <LeftImageToCADPanel />;
     case 'video': return <LeftVideoPanel />;
     case 'headshot': return <LeftHeadshotPanel />;
+    case 'layers': return <LeftLayersPanel />;
     default: return null;
   }
 };
@@ -161,6 +166,7 @@ const renderRightPanel = (mode: GenerationMode) => {
     case 'cv-convert': return <CvConvertPanel />;
     case 'pdf-compression': return <PdfCompressionPanel />;
     case 'headshot': return <HeadshotPanel />;
+    case 'layers': return <LayersPanel />;
     default: return null;
   }
 };
@@ -227,6 +233,8 @@ const getRightPanelConfig = (mode: GenerationMode, t: (key: string, options?: an
         icon: UserCircle,
         meta,
       };
+    case 'layers':
+      return { title: t('rightPanel.layers.title'), description: t('rightPanel.layers.description'), icon: SquareStack, meta };
     default:
       return { title: t('rightPanel.settings.title'), description: t('rightPanel.settings.description'), icon: Settings, meta };
   }
@@ -250,6 +258,7 @@ const getGenerateLabel = (mode: GenerationMode, t: (key: string, options?: any) 
     case 'bilingual-contract': return t('generation.createBilingualContract');
     case 'cv-convert': return t('generation.convertCvs');
     case 'headshot': return t('generation.generateHeadshot', { defaultValue: 'Generate Headshot' } as any);
+    case 'layers': return t('generation.extractLayers');
     default: return t('generation.generateRender');
   }
 };
