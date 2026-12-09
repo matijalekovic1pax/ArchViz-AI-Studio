@@ -207,6 +207,9 @@ export const HeadshotPanel: React.FC = () => {
               { value: 'studio-dark',  label: 'Studio Dark',  sub: 'Dramatic contrast' },
               { value: 'blurred-office', label: 'Blurred Office', sub: 'Corporate depth' },
               { value: 'gradient',     label: 'Soft Gradient', sub: 'Modern editorial' },
+              ...(state.imageGenerationModel === 'nano-banana'
+                ? [{ value: 'transparent', label: 'Transparent', sub: 'Cut-out PNG' } as const]
+                : []),
             ] as const).map(({ value, label, sub }) => (
               <button
                 key={value}

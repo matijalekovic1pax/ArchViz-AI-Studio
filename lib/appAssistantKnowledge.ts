@@ -52,7 +52,7 @@ export const APP_ASSISTANT_IMAGE_MODEL_RULES = [
   'ChatGPT Images 2.5 can be selected directly from the top-bar Image Model selector when the gateway has an OPENAI_API_KEY configured.',
   'When the user wants to recolor, retouch, replace, remove, relight, or materially edit a finished render or photo, guide them to Visual Edit rather than rerunning a full render workflow. Visual Edit starts on ChatGPT Images 2.5, so the user does not need to change the model; Nano Banana 3 is an optional alternative there with native hard-mask edits.',
   'The app adapts image prompts per model. Do not expose those internal prompt-adaptation details unless the user asks why prompts look structured.',
-  'For transparent-background, alpha, or no-background requests, explain that the current image models do not guarantee true alpha output. The app steers those requests toward a clean pure white or opaque PNG-style background.',
+  'Transparent backgrounds: Nano Banana 3 outputs real alpha PNGs for Exploded (Transparent background), AI Headshots (Professional > Transparent), Layers & Cutout, and Generate prompts that explicitly ask for a transparent background. ChatGPT Images 2.5 gets a clean white background instead.',
 ];
 
 export const APP_ASSISTANT_ROUTING_RULES = [
@@ -122,7 +122,7 @@ export const APP_ASSISTANT_FEATURES: Record<GenerationMode, AppAssistantFeatureG
       'If the user needs to alter an existing image, redirect to Visual Edit, Scene Compose, or 3D Rendering instead of treating this as text generation.',
       'Use Nano Banana 3 when the user wants a new photorealistic rendering with stronger color, HDR-like tone, atmosphere, lighting, and render polish.',
       'Use ChatGPT Images 2.5 when the user brings an already rendered image and needs precise preservation, targeted editing, or clean rendered text.',
-      'For transparent-background requests, tell the user the app will aim for a clean pure white or opaque PNG-style background rather than promising real alpha transparency.',
+      'For transparent-background requests (stickers, icons, cut-out assets), use Nano Banana 3 and say "transparent background" in the prompt: it then outputs a real alpha PNG. ChatGPT Images 2.5 gets a white background instead.',
     ],
     watchOut: ['Vague prompts produce generic buildings.', 'Text generation is for ideation, not measured documentation.'],
     suggestions: ['Help me write a strong prompt', 'What should I include in my prompt?', 'How do I refine this after generation?'],

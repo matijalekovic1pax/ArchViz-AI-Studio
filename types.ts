@@ -1016,7 +1016,7 @@ export interface HeadshotSettings {
   facing: 'left' | 'right';
 
   // Background (professional only)
-  background: 'studio-white' | 'studio-grey' | 'studio-dark' | 'blurred-office' | 'gradient';
+  background: 'studio-white' | 'studio-grey' | 'studio-dark' | 'blurred-office' | 'gradient' | 'transparent';
 
   // Quality
   quality: 'standard' | 'high';

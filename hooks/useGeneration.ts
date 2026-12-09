@@ -7,7 +7,7 @@ import { buildGenerateContext } from '../lib/generateConversation';
 import { useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../store';
-import { adaptImagePromptForModel, buildLocalizedVisualEditInstruction, generatePrompt, isMasterplanSiteContext } from '../engine/promptEngine';
+import { adaptImagePromptForModel, buildLocalizedVisualEditInstruction, generatePrompt, isMasterplanSiteContext, requestsNanoBanana3Transparency } from '../engine/promptEngine';
 import { buildSitePlacementGuide } from '../services/siteContextService';
 import {
   getGeminiService,
@@ -2394,11 +2394,21 @@ export function useGeneration(): UseGenerationReturn {
       '8k': supportsEightK ? '8K' : '4K',
       'print': supportsEightK ? '8K' : '4K',
     };
-    const usesNanoBanana3TransparentBackground = usesNanoBanana3 &&
-      state.mode === 'exploded' &&
-      state.workflow.explodedOutput.background === 'transparent';
+    const usesNanoBanana3TransparentBackground = requestsNanoBanana3Transparency(state);
+
+    // Structure-heavy outputs (line drawings, sections, diagrams, plans,
+    // multi-panel grids) get Nano Banana 3's high thinking level. Renders,
+    // edits and headshots keep the model default to protect latency.
+    const usesNanoBanana3HighThinking = usesNanoBanana3 && (
+      state.mode === 'img-to-cad' ||
+      state.mode === 'section' ||
+      state.mode === 'exploded' ||
+      state.mode === 'masterplan' ||
+      state.mode === 'multi-angle'
+    );
 
     return {
+      ...(usesNanoBanana3HighThinking ? { thinkingConfig: { thinkingLevel: 'high' as const } } : {}),
       imageConfig: {
         aspectRatio: aspectRatioOverride || aspectRatioMap[aspectRatioSource] || '16:9',
         imageSize: resolutionMap[resolutionSource] || '2K',

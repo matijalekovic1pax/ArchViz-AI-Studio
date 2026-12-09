@@ -22,6 +22,25 @@ interface ImagePromptAdapterOptions {
   promptKind?: 'generation' | 'edit' | 'batch' | 'grid';
   settingsDigest?: string[];
   modelGuidance?: string[];
+  /** The request sets imageConfig.background TRANSPARENT, so keep alpha wording. */
+  preserveTransparency?: boolean;
+}
+
+const TRANSPARENT_BACKGROUND_REQUEST = /\btransparent\s+(background|fondo|png)\b|\b(background|fondo)\s+(transparent|transparente)\b|\balpha\s+transparency\b|\bno\s+background\b/i;
+
+/**
+ * Whether this run asks Nano Banana 3 for a real alpha channel. Only explicit
+ * settings and an explicit request in a Generate prompt count, and the
+ * generation config sets imageConfig.background TRANSPARENT from the same test.
+ */
+export function requestsNanoBanana3Transparency(state: AppState): boolean {
+  if (state.imageGenerationModel !== 'nano-banana') return false;
+  if (state.mode === 'exploded') return state.workflow.explodedOutput.background === 'transparent';
+  if (state.mode === 'headshot') {
+    return state.workflow.headshot.style === 'professional' && state.workflow.headshot.background === 'transparent';
+  }
+  if (state.mode === 'generate-text') return TRANSPARENT_BACKGROUND_REQUEST.test(state.prompt || '');
+  return false;
 }
 
 const DEFAULT_PROMPT_INTENT: PromptIntent = {
@@ -833,7 +852,8 @@ const getModelSpecificGuidance = (
   const nanoModeGuidance: Partial<Record<ImagePromptMode, string[]>> = {
     'generate-text': [
       'Use one natural descriptive paragraph: subject, setting, composition, lighting, style, and any exact text.',
-      'For stickers, icons, or assets, request a white background because this model does not output real transparency.'
+      'Nano Banana 3 renders exact quoted text well: put any visible copy in quotes and name colours by hex code when they matter.',
+      'For stickers, icons, or cut-out assets, ask for a transparent background; the request turns on real alpha output.'
     ],
     'render-3d': [
       'State the source-to-render transformation plainly and keep the source architecture as the anchor.',
@@ -1033,8 +1053,8 @@ const sanitizeUnsupportedTransparencyRequest = (prompt: string): string =>
     .replace(/\balpha\s+transparency\b/gi, 'plain pure white background')
     .replace(/\btransparent\s+png\b/gi, 'PNG-style image on a pure white background');
 
-const simplifyNanoBananaPrompt = (prompt: string): string =>
-  normalizePromptWhitespace(sanitizeUnsupportedTransparencyRequest(prompt))
+const simplifyNanoBananaPrompt = (prompt: string, sanitizeTransparency = true): string =>
+  normalizePromptWhitespace(sanitizeTransparency ? sanitizeUnsupportedTransparencyRequest(prompt) : prompt)
     .replace(/\b(stunning|compelling|breathtaking|masterpiece|ultra[- ]?detailed)\b/gi, '')
     .replace(/\s*\((\d+% intensity|\d+K)\)/gi, '')
     .replace(/\s{2,}/g, ' ')
@@ -1071,12 +1091,18 @@ const isHighValueBriefSentence = (sentence: string): boolean =>
 
 const buildConciseFeatureBrief = (
   prompt: string,
-  model: ImageGenerationModel
+  model: ImageGenerationModel,
+  preserveTransparency = false
 ): string => {
   const normalized = model === 'nano-banana'
-    ? simplifyNanoBananaPrompt(prompt)
+    ? preserveTransparency
+      ? simplifyNanoBananaPrompt(prompt, false)
+      : simplifyNanoBananaPrompt(prompt)
     : normalizePromptWhitespace(sanitizeUnsupportedTransparencyRequest(prompt));
-  const maxWords = model === 'nano-banana' ? 230 : 270;
+  // Nano Banana 3 reasons over its prompt and accepts 131k input tokens; at
+  // 230 words the brief lost real settings (light temperature, scene type,
+  // source adherence, camera) on the render modes.
+  const maxWords = model === 'nano-banana' ? 450 : 270;
   if (wordCount(normalized) <= maxWords) return normalized;
 
   const sentences = splitPromptSentences(normalized);
@@ -1115,7 +1141,7 @@ export function adaptPromptForImageGenerationModel(
   model: ImageGenerationModel = 'nano-banana',
   options: ImagePromptAdapterOptions = {}
 ): string {
-  const sourcePrompt = buildConciseFeatureBrief(prompt, model);
+  const sourcePrompt = buildConciseFeatureBrief(prompt, model, options.preserveTransparency);
   if (!sourcePrompt) return sourcePrompt;
 
   const intent = getPromptIntent(options.mode, options.activeTool);
@@ -1189,6 +1215,7 @@ export function adaptImagePromptForModel(
     ),
     settingsDigest: summarizeWorkflowSettings(state),
     modelGuidance: getModelSpecificGuidance(state, state.imageGenerationModel, options.promptKind),
+    preserveTransparency: requestsNanoBanana3Transparency(state),
     ...options
   });
 }
@@ -5533,6 +5560,10 @@ function generateHeadshotPrompt(state: AppState): string {
   if (hs.style === 'professional') {
     const bgMap: Record<string, string> = {
       'studio-white':   'clean white studio backdrop',
+      // Real alpha on Nano Banana 3 (imageConfig.background TRANSPARENT).
+      'transparent':    state.imageGenerationModel === 'nano-banana'
+        ? 'fully see-through alpha background with the subject cleanly isolated, natural hair edges and no backdrop'
+        : 'clean white studio backdrop',
       'studio-grey':    'neutral mid-grey studio backdrop',
       'studio-dark':    'deep charcoal studio backdrop',
       'blurred-office': 'subtly blurred corporate office environment with soft depth-of-field',
