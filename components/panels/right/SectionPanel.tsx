@@ -1,4 +1,5 @@
 ﻿import React, { useCallback } from 'react';
+import { LayersShortcut } from './LayersShortcut';
 import { Toggle } from '../../ui/Toggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { Accordion } from '../../ui/Accordion';
@@ -313,6 +314,7 @@ export const SectionPanel = () => {
           },
         ]}
       />
+      <LayersShortcut />
     </div>
   );
 };

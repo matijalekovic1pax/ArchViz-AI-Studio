@@ -967,6 +967,8 @@ export interface WorkflowSettings {
   imgToCadLine: { sensitivity: number; simplify: number; connect: boolean };
   imgToCadLayers: { walls: boolean; windows: boolean; details: boolean; hidden: boolean };
   imgToCadFormat: 'dxf' | 'dwg' | 'svg' | 'pdf';
+  /** Layered SVG traced by Nano Banana 3 from the last drawing, and that drawing. */
+  imgToCadVector: { dataUrl: string; source: string } | null;
 
   // 12. Video Studio
   videoState: VideoState;

@@ -5376,6 +5376,40 @@ export function useGeneration(): UseGenerationReturn {
         assertVisualEditSessionCurrent();
         dispatch({ type: 'SET_IMAGE', payload: generatedImageUrl });
         afterVisualResultApplied?.();
+
+        // Image to CAD with SVG output: Nano Banana 3 traces the finished
+        // drawing into a layered SVG (a second request). The PNG drawing stays
+        // on the canvas either way.
+        if (state.mode === 'img-to-cad') {
+          let vector: { dataUrl: string; source: string } | null = null;
+          if (effectiveImageGenerationModel === 'nano-banana' && state.workflow.imgToCadFormat === 'svg') {
+            updateGenerationStage('transfer');
+            try {
+              const drawing = dataUrlToImageData(generatedImageUrl);
+              if (!drawing) throw new Error('could not read the drawing');
+              const traced = await service.extractImageLayers({
+                image: drawing,
+                operation: 'svg',
+                instructions: 'This is a CAD line drawing. Keep every line as a clean vector stroke at its exact position, group walls, openings, details and annotations separately, and add no fills, shading or texture.',
+                abortSignal,
+              });
+              const svgImage = traced.images.find((image) => image.mimeType === 'image/svg+xml');
+              if (!svgImage) throw new Error('no SVG came back');
+              vector = { dataUrl: svgImage.dataUrl, source: generatedImageUrl };
+            } catch (error) {
+              if (error instanceof DOMException && error.name === 'AbortError') throw error;
+              dispatch({
+                type: 'SET_APP_ALERT',
+                payload: {
+                  id: nanoid(),
+                  tone: 'warning',
+                  message: `The drawing is ready, but the SVG trace failed (${error instanceof Error ? error.message : 'unknown error'}). Generate again to retry.`,
+                },
+              });
+            }
+          }
+          dispatch({ type: 'UPDATE_WORKFLOW', payload: { imgToCadVector: vector } });
+        }
         dispatch({ type: 'SET_CANVAS_ZOOM', payload: 1 });
         dispatch({ type: 'SET_CANVAS_PAN', payload: { x: 0, y: 0 } });
         if (isVisualEditMode) {

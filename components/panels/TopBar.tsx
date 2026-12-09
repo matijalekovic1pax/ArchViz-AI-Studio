@@ -300,6 +300,7 @@ export const TopBar: React.FC<{ onToggleMobilePanel?: (panel: MobilePanelType) =
         ...state.workflow,
         visualFill: { ...state.workflow.visualFill, variants: [], variantsSource: null },
         layers: { ...state.workflow.layers, results: [], resultsSource: null },
+        imgToCadVector: null,
       },
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(projectState));

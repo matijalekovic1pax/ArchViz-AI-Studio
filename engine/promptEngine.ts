@@ -853,7 +853,7 @@ const getModelSpecificGuidance = (
     'generate-text': [
       'Use one natural descriptive paragraph: subject, setting, composition, lighting, style, and any exact text.',
       'Nano Banana 3 renders exact quoted text well: put any visible copy in quotes and name colours by hex code when they matter.',
-      'For stickers, icons, or cut-out assets, ask for a transparent background; the request turns on real alpha output.'
+      'For stickers, icons, or cut-out assets, isolate the subject cleanly with no backdrop scenery.'
     ],
     'render-3d': [
       'State the source-to-render transformation plainly and keep the source architecture as the anchor.',

@@ -196,6 +196,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   upscaleMode: workflow.upscaleMode === 'ai-slop' ? 'ai-slop' : 'resolution',
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
   layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
+  imgToCadVector: workflow.imgToCadVector ?? null,
   visualMaskPrecision: workflow.visualMaskPrecision === 'exact' || workflow.visualMaskPrecision === 'blend'
     ? workflow.visualMaskPrecision
     : 'auto',
@@ -1032,6 +1033,7 @@ const initialWorkflow: WorkflowSettings = {
   imgToCadLine: { sensitivity: 50, simplify: 20, connect: true },
   imgToCadLayers: { walls: true, windows: true, details: true, hidden: false },
   imgToCadFormat: 'dxf',
+  imgToCadVector: null,
 
   // 12. Video Studio
   videoState: initialVideoState,

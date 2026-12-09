@@ -1,4 +1,5 @@
 ﻿import React, { useCallback } from 'react';
+import { LayersShortcut } from './LayersShortcut';
 import { useTranslation } from 'react-i18next';
 import { Toggle } from '../../ui/Toggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
@@ -341,6 +342,7 @@ export const ExplodedPanel = () => {
           },
         ]}
       />
+      <LayersShortcut />
     </div>
   );
 };

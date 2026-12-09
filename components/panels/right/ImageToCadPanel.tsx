@@ -9,6 +9,8 @@ export const ImageToCadPanel = () => {
     const { state, dispatch } = useAppStore();
     const wf = state.workflow;
 
+    const vectorReady = Boolean(wf.imgToCadVector && wf.imgToCadVector.source === state.uploadedImage);
+
     const updateWf = useCallback(
         (payload: Partial<typeof wf>) => dispatch({ type: 'UPDATE_WORKFLOW', payload }),
         [dispatch]
@@ -98,6 +100,22 @@ export const ImageToCadPanel = () => {
                         );
                     })}
                 </div>
+                <p className="text-[10px] leading-relaxed text-foreground-muted">
+                    {wf.imgToCadFormat === 'svg'
+                        ? state.imageGenerationModel === 'nano-banana'
+                            ? 'Nano Banana 3 traces the drawing into a layered SVG after it renders (one extra request).'
+                            : 'A real SVG needs Nano Banana 3. ChatGPT Images returns a PNG drawing.'
+                        : `${wf.imgToCadFormat.toUpperCase()} export isn't built yet: you get a high-resolution PNG drawing to trace or import into your CAD tool.`}
+                </p>
+                {vectorReady && (
+                    <a
+                        href={wf.imgToCadVector!.dataUrl}
+                        download="cad-drawing.svg"
+                        className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-foreground bg-foreground px-3 py-2 text-xs font-medium text-background transition-opacity hover:opacity-90"
+                    >
+                        Download layered SVG
+                    </a>
+                )}
             </div>
         </div>
     );
