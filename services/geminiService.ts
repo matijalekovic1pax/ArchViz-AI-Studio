@@ -266,6 +266,11 @@ export interface ImageEditRequest {
   sourceImage: ImageData;
   maskImage?: ImageData;
   maskMode?: 'strict' | 'guided';
+  /**
+   * Set false when maskImage is a soft placement hint rather than a real
+   * selection, so Nano Banana 3 does not lock edits to it as a hard mask.
+   */
+  nanoBanana3HardMask?: boolean;
   referenceImages?: ImageData[];
   prompt: string;
   editType: 'inpaint' | 'outpaint' | 'style-transfer' | 'enhance' | 'remove' | 'replace' | 'people';
@@ -1301,7 +1306,7 @@ export class GeminiService {
         : result;
     }
 
-    if (request.maskImage && isNanoBanana3Model(this.model)) {
+    if (request.maskImage && request.nanoBanana3HardMask !== false && isNanoBanana3Model(this.model)) {
       // Guided prompts let the model finish a target slightly past the drawn
       // selection (a whole person, a continuous surface), so the hard mask
       // gets a margin; the local composite still restores the exact edge.

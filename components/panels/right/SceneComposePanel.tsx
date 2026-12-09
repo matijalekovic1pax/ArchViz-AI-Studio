@@ -6,7 +6,10 @@ import { useAppStore } from '../../../store';
 import { cn } from '../../../lib/utils';
 import { getSceneComposeMarkerColor } from '../../../lib/sceneComposePlacement';
 
-const MAX_INSERTION_REFERENCES = 20;
+const MAX_INSERTION_REFERENCES_DEFAULT = 20;
+// Nano Banana 3 accepts 14 images per request; the base scene and the
+// placement guide take two of them.
+const MAX_INSERTION_REFERENCES_NANO_BANANA_3 = 12;
 
 const readFileAsDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -18,6 +21,9 @@ const readFileAsDataUrl = (file: File): Promise<string> =>
 
 export const SceneComposePanel: React.FC = () => {
   const { state, dispatch } = useAppStore();
+  const MAX_INSERTION_REFERENCES = state.imageGenerationModel === 'nano-banana'
+    ? MAX_INSERTION_REFERENCES_NANO_BANANA_3
+    : MAX_INSERTION_REFERENCES_DEFAULT;
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
 

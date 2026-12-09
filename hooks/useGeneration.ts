@@ -5038,6 +5038,9 @@ export function useGeneration(): UseGenerationReturn {
         const sceneReferenceImages = sceneInsertionReferences
           .map((reference) => dataUrlToImageData(reference.image))
           .filter((image): image is ImageData => Boolean(image));
+        if (effectiveImageGenerationModel === 'nano-banana' && sceneReferenceImages.length > 12) {
+          throw new Error(`Nano Banana 3 accepts up to 12 insertion references here (the scene and its placement guide use the other 2 of its 14 image slots). Remove ${sceneReferenceImages.length - 12} or switch to ChatGPT Images.`);
+        }
 
         if (sceneReferenceImages.length === 0) {
           throw new Error('No valid scene composition reference images were found.');
@@ -5061,6 +5064,9 @@ export function useGeneration(): UseGenerationReturn {
             sourceImage: sceneSourceImage,
             maskImage: placementGuideImage || undefined,
             maskMode: placementGuideImage ? 'guided' : undefined,
+            // The guide is a soft blob around a click, sized by guesswork, not
+            // the object's footprint: a hard mask would clip large objects.
+            nanoBanana3HardMask: false,
             referenceImages: sceneReferenceImages,
             prompt: promptForAttempt,
             editType: 'inpaint',
