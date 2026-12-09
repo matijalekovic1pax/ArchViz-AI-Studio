@@ -38,6 +38,10 @@ export const GenerateConversation: React.FC = () => {
               <button type="button" disabled={state.isGenerating} onClick={() => dispatch({ type: 'SET_GENERATE_REFERENCE', payload: url })}>Use as reference</button>
             </div>
           </div>)}
+          {(message.sources?.length || message.searchQueries?.length) ? <div className="mt-3 space-y-1.5 text-xs text-foreground-muted">
+            {message.searchQueries?.length ? <p className="flex flex-wrap items-center gap-1.5">Searched:{message.searchQueries.map(query => <a key={query} href={`https://www.google.com/search?q=${encodeURIComponent(query)}`} target="_blank" rel="noopener noreferrer" className="rounded-full border border-border px-2 py-0.5 hover:text-foreground">{query}</a>)}</p> : null}
+            {message.sources?.length ? <p className="flex flex-wrap items-center gap-x-3 gap-y-1">Sources:{message.sources.map(source => <a key={source.uri} href={source.uri} target="_blank" rel="noopener noreferrer" className="max-w-[16rem] truncate underline hover:text-foreground">{source.title}</a>)}</p> : null}
+          </div> : null}
           {message.status === 'pending' && <p role="status" className="flex items-center gap-2 text-sm text-foreground-muted"><Sparkles size={16} className="animate-pulse" />Generating your image… {Math.round(state.progress)}%</p>}
         </article>)}
       </div>

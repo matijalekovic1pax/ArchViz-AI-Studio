@@ -3971,7 +3971,11 @@ export const VisualEditPanel = () => {
             <div className="space-y-2">
               <label className="text-xs font-medium text-foreground">Aspect Ratio</label>
               <div className="grid grid-cols-5 gap-2">
-                {(['same', '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const).map((ratio) => (
+                {([
+                  'same', '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9',
+                  // Panoramas and strips: Nano Banana 3 only.
+                  ...(state.imageGenerationModel === 'nano-banana' ? (['4:1', '8:1', '1:4', '1:8'] as const) : []),
+                ] as const).map((ratio) => (
                   <button
                     key={ratio}
                     type="button"

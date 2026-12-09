@@ -259,9 +259,18 @@ export interface Render3DScenery {
   preset: string;
 }
 
+/** Panorama and strip ratios only Nano Banana 3 can render. */
+export type NanoBanana3ExtremeAspectRatio = '4:1' | '8:1' | '1:4' | '1:8';
+export const NANO_BANANA_3_EXTREME_ASPECT_RATIOS: readonly NanoBanana3ExtremeAspectRatio[] = ['4:1', '8:1', '1:4', '1:8'];
+export const isNanoBanana3ExtremeAspectRatio = (ratio: unknown): ratio is NanoBanana3ExtremeAspectRatio =>
+  typeof ratio === 'string' && (NANO_BANANA_3_EXTREME_ASPECT_RATIOS as readonly string[]).includes(ratio);
+/** The closest ratio every model supports, for when the model is not Nano Banana 3. */
+export const fallbackForExtremeAspectRatio = (ratio: NanoBanana3ExtremeAspectRatio): '21:9' | '9:16' =>
+  ratio === '4:1' || ratio === '8:1' ? '21:9' : '9:16';
+
 export interface Render3DFormat {
   resolution: '720p' | '1080p' | '4k' | 'print';
-  aspectRatio: '16:9' | '4:3' | '3:2' | '1:1' | '21:9' | '9:16';
+  aspectRatio: '16:9' | '4:3' | '3:2' | '1:1' | '21:9' | '9:16' | NanoBanana3ExtremeAspectRatio;
   viewType: string;
 }
 
@@ -614,7 +623,7 @@ export interface WorkflowSettings {
     preserveShadows: boolean;
   };
   visualAdjust: {
-    aspectRatio: 'same' | '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9';
+    aspectRatio: 'same' | '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9' | NanoBanana3ExtremeAspectRatio;
     /**
      * Chosen per tool, like Extend, so picking a model for a reframe does not
      * change the model other workflows generate with. Only consulted when the
@@ -969,6 +978,10 @@ export interface WorkflowSettings {
   imgToCadFormat: 'dxf' | 'dwg' | 'svg' | 'pdf';
   /** Layered SVG traced by Nano Banana 3 from the last drawing, and that drawing. */
   imgToCadVector: { dataUrl: string; source: string } | null;
+  /** Generate: 'default' keeps the usual framing; the rest are Nano Banana 3 only. */
+  generateAspectRatio: 'default' | NanoBanana3ExtremeAspectRatio;
+  /** Generate: ground the image in Google Search results (Nano Banana 3 only). */
+  generateSearchGrounding: boolean;
 
   // 12. Video Studio
   videoState: VideoState;
@@ -1794,6 +1807,10 @@ export interface GenerateMessage {
   images?: string[];
   model?: ImageGenerationModel;
   status?: 'pending' | 'complete' | 'error';
+  /** Web pages Google Search grounding drew on for this image. */
+  sources?: Array<{ uri: string; title: string }>;
+  /** Searches the model ran for this image. */
+  searchQueries?: string[];
 }
 
 export interface AppState {

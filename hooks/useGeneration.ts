@@ -74,7 +74,7 @@ import {
   type VisualEditScope,
 } from '../lib/visualEditPolicy';
 import { nanoid } from 'nanoid';
-import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
+import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
 
 const TEXT_ONLY_MODES: GenerationMode[] = ['material-validation', 'document-translate', 'bilingual-contract', 'cv-convert'];
 const RENDER_FORMAT_MODES: GenerationMode[] = ['render-3d', 'render-cad', 'render-sketch'];
@@ -2379,6 +2379,10 @@ export function useGeneration(): UseGenerationReturn {
       '4:5': '4:5',
       '5:4': '5:4',
       '21:9': '21:9',
+      '4:1': '4:1',
+      '8:1': '8:1',
+      '1:4': '1:4',
+      '1:8': '1:8',
     };
 
     // 8K exists only on Nano Banana 3; every other model tops out at 4K.
@@ -2407,10 +2411,22 @@ export function useGeneration(): UseGenerationReturn {
       state.mode === 'multi-angle'
     );
 
+    // Generate's panorama/strip shapes are an explicit choice, so they win
+    // over the reference image's ratio. They exist only on Nano Banana 3.
+    const generateShape = state.mode === 'generate-text' && usesNanoBanana3 && state.workflow.generateAspectRatio !== 'default'
+      ? state.workflow.generateAspectRatio
+      : undefined;
+    const requestedAspectRatio = generateShape || aspectRatioOverride || aspectRatioMap[aspectRatioSource] || '16:9';
+    // A saved project or locked model can still carry an extreme ratio onto
+    // another model; send the nearest ratio it supports instead.
+    const aspectRatio = !usesNanoBanana3 && isNanoBanana3ExtremeAspectRatio(requestedAspectRatio)
+      ? fallbackForExtremeAspectRatio(requestedAspectRatio)
+      : requestedAspectRatio;
+
     return {
       ...(usesNanoBanana3HighThinking ? { thinkingConfig: { thinkingLevel: 'high' as const } } : {}),
       imageConfig: {
-        aspectRatio: aspectRatioOverride || aspectRatioMap[aspectRatioSource] || '16:9',
+        aspectRatio,
         imageSize: resolutionMap[resolutionSource] || '2K',
         // Nano Banana 3 renders a real alpha channel instead of a white stand-in.
         ...(usesNanoBanana3TransparentBackground ? { background: 'transparent' as const } : {}),
@@ -3314,6 +3330,7 @@ export function useGeneration(): UseGenerationReturn {
         let text: string | null = null;
         let imagesOut: GeneratedImage[] = [];
         let optimizedPrompt: string | undefined;
+        let grounding: Pick<GeminiResponse, 'sources' | 'searchQueries' | 'groundingSkipped'> = {};
 
         for await (const chunk of service.generateStream({
           ...request,
@@ -3335,6 +3352,9 @@ export function useGeneration(): UseGenerationReturn {
           if (typeof chunk.optimizedPrompt === 'string' && chunk.optimizedPrompt.trim()) {
             optimizedPrompt = chunk.optimizedPrompt;
           }
+          if (chunk.sources) grounding = { ...grounding, sources: chunk.sources };
+          if (chunk.searchQueries) grounding = { ...grounding, searchQueries: chunk.searchQueries };
+          if (chunk.groundingSkipped) grounding = { ...grounding, groundingSkipped: true };
 
           if (chunkCount === 1) {
             updateProgress(35);
@@ -3351,7 +3371,7 @@ export function useGeneration(): UseGenerationReturn {
 
         updateProgress(sawImage ? 95 : 85);
         return normalizeResponseImagesToAspectRatio(
-          { text, images: imagesOut, optimizedPrompt },
+          { text, images: imagesOut, optimizedPrompt, ...grounding },
           request.generationConfig?.imageConfig?.aspectRatio
         );
       };
@@ -3428,7 +3448,11 @@ export function useGeneration(): UseGenerationReturn {
             // quality smears the neighbouring roofs and street detail.
             ? { quality: generationConfig.imageConfig?.imageSize === '4K' ? 'xhigh' : 'high' }
             : undefined,
-        onProgress: updateImagePipelineProgress
+        onProgress: updateImagePipelineProgress,
+        // Generate only: Nano Banana 3 grounds the image in Google Search.
+        ...(state.mode === 'generate-text' && effectiveImageGenerationModel === 'nano-banana' && state.workflow.generateSearchGrounding
+          ? { googleSearch: true }
+          : {}),
       };
 
       let result: GeminiResponse;
@@ -5336,8 +5360,14 @@ export function useGeneration(): UseGenerationReturn {
       if (conversationReplyId) {
         const outputImages = result.images?.map(image => image.dataUrl).filter(Boolean) || [];
         dispatch({ type: 'UPDATE_GENERATE_MESSAGE', payload: { id: conversationReplyId, updates: {
-          content: result.text || (outputImages.length ? '' : 'No image was returned. Please try again.'), images: outputImages,
-          status: outputImages.length || result.text ? 'complete' : 'error'
+          content: [
+            result.text || (outputImages.length ? '' : 'No image was returned. Please try again.'),
+            result.groundingSkipped ? 'Google Search grounding was not available for this request, so the image was made without it.' : '',
+          ].filter(Boolean).join('\n\n'),
+          images: outputImages,
+          status: outputImages.length || result.text ? 'complete' : 'error',
+          ...(result.sources?.length ? { sources: result.sources } : {}),
+          ...(result.searchQueries?.length ? { searchQueries: result.searchQueries } : {}),
         } } });
         for (const url of outputImages) {
           dispatch({ type: 'ADD_HISTORY', payload: { id: nanoid(), timestamp: Date.now(), thumbnail: url, prompt: options.prompt ?? state.prompt, mode: 'generate-text' } });

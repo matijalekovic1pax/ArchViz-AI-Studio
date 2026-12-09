@@ -197,6 +197,8 @@ export interface GenerationConfig {
     quality?: 'low' | 'medium' | 'high' | 'xhigh';
   };
   onProgress?: ImageGenerationProgressCallback;
+  /** Nano Banana 3 only: ground the image in Google Search results. */
+  googleSearch?: boolean;
 }
 
 export interface GeminiResponse {
@@ -209,6 +211,12 @@ export interface GeminiResponse {
    * honoured, false when the request fell back to prompt-guided selection.
    */
   hardMaskApplied?: boolean;
+  /** Web pages Google Search grounding drew on. */
+  sources?: Array<{ uri: string; title: string }>;
+  /** Searches the model ran while grounding. */
+  searchQueries?: string[];
+  /** True when Search grounding was asked for but the API refused it. */
+  groundingSkipped?: boolean;
 }
 
 export interface GeneratedImage {
@@ -780,7 +788,8 @@ export class GeminiService {
       this.model,
       contents,
       generationConfig,
-      preparedRequest.generationConfig?.abortSignal
+      preparedRequest.generationConfig?.abortSignal,
+      preparedRequest.generationConfig?.googleSearch
     );
     this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
 
@@ -828,7 +837,8 @@ export class GeminiService {
       IMAGE_MODEL,
       contents,
       generationConfig,
-      preparedRequest.generationConfig?.abortSignal
+      preparedRequest.generationConfig?.abortSignal,
+      preparedRequest.generationConfig?.googleSearch
     );
     this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
 
@@ -847,14 +857,30 @@ export class GeminiService {
     model: string,
     contents: unknown,
     generationConfig: Record<string, any>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    googleSearch = false
   ): Promise<any> {
-    const send = (config: Record<string, any>) => this.executeWithRetry(() =>
-      geminiRequest(model, 'generateContent', { contents, generationConfig: config }, { signal })
+    const useSearch = googleSearch && isNanoBanana3Model(model);
+    const send = (config: Record<string, any>, withSearch = useSearch) => this.executeWithRetry(() =>
+      geminiRequest(
+        model,
+        'generateContent',
+        { contents, generationConfig: config, ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}) },
+        { signal }
+      )
     );
     try {
       return await send(generationConfig);
     } catch (error) {
+      // If the API or gateway refuses the search tool, make the image without
+      // it rather than failing; the caller tells the user it was skipped.
+      if (useSearch && this.isRejectedRequest(error)) {
+        console.warn('[Nano Banana 3] Google Search grounding was rejected; generating without it.', error);
+        const response = await send(generationConfig, false);
+        return Array.isArray(response)
+          ? response.map((chunk, index) => (index === 0 ? { ...chunk, __groundingSkipped: true } : chunk))
+          : { ...response, __groundingSkipped: true };
+      }
       if (
         isNanoBanana3Model(model) &&
         generationConfig.imageConfig?.imageSize === '8K' &&
@@ -1493,7 +1519,8 @@ export class GeminiService {
         model,
         contents,
         generationConfig,
-        preparedRequest.generationConfig?.abortSignal
+        preparedRequest.generationConfig?.abortSignal,
+        preparedRequest.generationConfig?.googleSearch
       );
       this.emitProgress(preparedRequest.generationConfig, 'image-transfer', 35, 'Receiving generated image...');
       const parsed = this.parseResponse(response);
@@ -1960,6 +1987,7 @@ export class GeminiService {
       responseModalities,
       thinkingConfig,
       onProgress,
+      googleSearch: _googleSearch,
       ...rest
     } = normalizedConfig;
     const wantsImage = (responseModalities || requestedModalities).includes('IMAGE');
@@ -2002,6 +2030,7 @@ export class GeminiService {
       thinkingConfig,
       onProgress: _onProgress,
       maxOutputTokens: _maxOutputTokens,
+      googleSearch: _googleSearch,
       ...rest
     } = config || {};
     const source = responseFormat?.image || imageConfig;
@@ -2153,8 +2182,21 @@ export class GeminiService {
       finishReason: chunks[chunks.length - 1]?.candidates?.[0]?.finishReason
     };
     const thoughtImages: GeneratedImage[] = [];
+    const sources = new Map<string, string>();
+    const searchQueries = new Set<string>();
 
     for (const chunk of chunks) {
+      if (chunk?.__groundingSkipped) result.groundingSkipped = true;
+      const grounding = chunk?.candidates?.[0]?.groundingMetadata;
+      for (const groundingChunk of grounding?.groundingChunks || []) {
+        const web = groundingChunk?.web;
+        if (typeof web?.uri === 'string' && /^https?:\/\//i.test(web.uri) && !sources.has(web.uri)) {
+          sources.set(web.uri, typeof web.title === 'string' && web.title ? web.title : web.uri);
+        }
+      }
+      for (const query of grounding?.webSearchQueries || []) {
+        if (typeof query === 'string' && query.trim()) searchQueries.add(query.trim());
+      }
       const parts = chunk.candidates?.[0]?.content?.parts || [];
 
       for (const part of parts) {
@@ -2187,6 +2229,8 @@ export class GeminiService {
     if (result.images.length === 0 && thoughtImages.length > 0) {
       result.images.push(thoughtImages[thoughtImages.length - 1]);
     }
+    if (sources.size) result.sources = [...sources].slice(0, 8).map(([uri, title]) => ({ uri, title }));
+    if (searchQueries.size) result.searchQueries = [...searchQueries].slice(0, 6);
 
     return result;
   }

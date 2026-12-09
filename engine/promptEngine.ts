@@ -2437,6 +2437,10 @@ const describeAspectRatio = (ratio: string): string => {
     '3:2': 'in traditional photography format',
     '21:9': 'in panoramic format',
     '9:16': 'in vertical portrait format',
+    '4:1': 'as an ultra-wide 4:1 panorama, composed edge to edge across the full width',
+    '8:1': 'as an extreme 8:1 panoramic strip, composed edge to edge across the full width',
+    '1:4': 'as a tall 1:4 vertical strip, composed from top to bottom',
+    '1:8': 'as an extreme 1:8 vertical strip, composed from top to bottom',
   };
   return descriptions[ratio] || `in ${ratio} format`;
 };

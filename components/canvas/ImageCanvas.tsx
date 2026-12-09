@@ -1,3 +1,4 @@
+import { GenerateNanoBanana3Controls } from './GenerateNanoBanana3Controls';
 import { GenerateConversation } from './GenerateConversation';
 
 import React, { useRef, useState, useEffect, useCallback, useLayoutEffect, useMemo } from 'react';
@@ -297,6 +298,7 @@ const PromptBar: React.FC = () => {
                     </div>
                 )}
 
+                <GenerateNanoBanana3Controls />
                 <div className="relative z-10 flex items-end gap-1.5 p-2 pl-2.5">
                     <button 
                         onClick={() => fileInputRef.current?.click()}

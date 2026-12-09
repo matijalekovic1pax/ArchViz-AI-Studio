@@ -824,6 +824,23 @@ export const Render3DPanel: React.FC<Render3DPanelProps> = ({
                     ]}
                     onChange={(v) => updateSection('render', { aspectRatio: v })}
                   />
+                  {state.imageGenerationModel === 'nano-banana' && (
+                    <div className="mt-3">
+                      <label className="text-[10px] text-foreground-muted mb-1.5 block">
+                        Panoramas and strips (Nano Banana 3)
+                      </label>
+                      <SegmentedControl
+                        value={settings.render.aspectRatio}
+                        options={[
+                          { label: '4:1', value: '4:1' },
+                          { label: '8:1', value: '8:1' },
+                          { label: '1:4', value: '1:4' },
+                          { label: '1:8', value: '1:8' },
+                        ]}
+                        onChange={(v) => updateSection('render', { aspectRatio: v })}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )

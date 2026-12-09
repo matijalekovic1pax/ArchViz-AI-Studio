@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 
 import React, { createContext, useContext, useReducer, useEffect, useRef, PropsWithChildren } from 'react';
 import { readPersistedMode, persistMode } from './lib/sessionPrefs';
-import { AppState, Action, GeometryState, CameraState, LightingState, MaterialState, ContextState, OutputState, WorkflowSettings, CanvasState, VideoState, MaterialValidationState, Render3DSettings, DocumentTranslateState, BilingualContractState, CvConversionState, PdfCompressionState, HeadshotSettings, RenderGenerationMode, RENDER_GENERATION_MODES, DEFAULT_RENDER_GENERATION_MODE, Render3DSourceMode, RENDER3D_SOURCE_MODES, DEFAULT_RENDER3D_SOURCE_MODE, ImageGenerationModel, IMAGE_GENERATION_MODELS, DEFAULT_IMAGE_GENERATION_MODEL, LEGACY_IMAGE_GENERATION_MODEL_ALIASES, DEFAULT_DOCUMENT_TRANSLATION_MODEL, DEFAULT_CV_CONVERSION_MODEL, AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool } from './types';
+import { AppState, Action, GeometryState, CameraState, LightingState, MaterialState, ContextState, OutputState, WorkflowSettings, CanvasState, VideoState, MaterialValidationState, Render3DSettings, DocumentTranslateState, BilingualContractState, CvConversionState, PdfCompressionState, HeadshotSettings, RenderGenerationMode, RENDER_GENERATION_MODES, DEFAULT_RENDER_GENERATION_MODE, Render3DSourceMode, RENDER3D_SOURCE_MODES, DEFAULT_RENDER3D_SOURCE_MODE, ImageGenerationModel, IMAGE_GENERATION_MODELS, DEFAULT_IMAGE_GENERATION_MODEL, LEGACY_IMAGE_GENERATION_MODEL_ALIASES, DEFAULT_DOCUMENT_TRANSLATION_MODEL, DEFAULT_CV_CONVERSION_MODEL, AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio } from './types';
 import { generatePrompt } from './engine/promptEngine';
 
 type ArchwizTestAssetSummary = {
@@ -197,6 +197,8 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
   layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
   imgToCadVector: workflow.imgToCadVector ?? null,
+  generateAspectRatio: workflow.generateAspectRatio ?? 'default',
+  generateSearchGrounding: workflow.generateSearchGrounding ?? false,
   visualMaskPrecision: workflow.visualMaskPrecision === 'exact' || workflow.visualMaskPrecision === 'blend'
     ? workflow.visualMaskPrecision
     : 'auto',
@@ -1034,6 +1036,8 @@ const initialWorkflow: WorkflowSettings = {
   imgToCadLayers: { walls: true, windows: true, details: true, hidden: false },
   imgToCadFormat: 'dxf',
   imgToCadVector: null,
+  generateAspectRatio: 'default',
+  generateSearchGrounding: false,
 
   // 12. Video Studio
   videoState: initialVideoState,
@@ -1250,6 +1254,32 @@ const initialState: AppState = {
   activeBottomTab: 'prompt',
 };
 
+/**
+ * Leaving Nano Banana 3 drops the settings only it supports: extreme aspect
+ * ratios fall back to the nearest common ratio and Search grounding turns off.
+ */
+const withoutNanoBanana3OnlySettings = (workflow: WorkflowSettings): WorkflowSettings => {
+  const renderRatio = workflow.render3d.render.aspectRatio;
+  const adjustRatio = workflow.visualAdjust.aspectRatio;
+  const needsChange =
+    isNanoBanana3ExtremeAspectRatio(renderRatio) ||
+    isNanoBanana3ExtremeAspectRatio(adjustRatio) ||
+    workflow.generateAspectRatio !== 'default' ||
+    workflow.generateSearchGrounding;
+  if (!needsChange) return workflow;
+  return {
+    ...workflow,
+    render3d: isNanoBanana3ExtremeAspectRatio(renderRatio)
+      ? { ...workflow.render3d, render: { ...workflow.render3d.render, aspectRatio: fallbackForExtremeAspectRatio(renderRatio) } }
+      : workflow.render3d,
+    visualAdjust: isNanoBanana3ExtremeAspectRatio(adjustRatio)
+      ? { ...workflow.visualAdjust, aspectRatio: fallbackForExtremeAspectRatio(adjustRatio) }
+      : workflow.visualAdjust,
+    generateAspectRatio: 'default',
+    generateSearchGrounding: false,
+  };
+};
+
 function appReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_MODE': {
@@ -1282,9 +1312,11 @@ function appReducer(state: AppState, action: Action): AppState {
           imageGenerationModel: getLockedImageGenerationModel(state.mode, workflow) ?? state.imageGenerationModel,
         };
       }
+      const imageGenerationModel = getLockedImageGenerationModel(state.mode, state.workflow) ?? normalizeImageGenerationModel(action.payload);
       return {
         ...state,
-        imageGenerationModel: getLockedImageGenerationModel(state.mode, state.workflow) ?? normalizeImageGenerationModel(action.payload)
+        imageGenerationModel,
+        workflow: imageGenerationModel === 'nano-banana' ? state.workflow : withoutNanoBanana3OnlySettings(state.workflow),
       };
     }
     case 'SET_PROMPT': return { ...state, prompt: action.payload };

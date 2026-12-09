@@ -53,6 +53,8 @@ export const APP_ASSISTANT_IMAGE_MODEL_RULES = [
   'When the user wants to recolor, retouch, replace, remove, relight, or materially edit a finished render or photo, guide them to Visual Edit rather than rerunning a full render workflow. Visual Edit starts on ChatGPT Images 2.5, so the user does not need to change the model; Nano Banana 3 is an optional alternative there with native hard-mask edits.',
   'The app adapts image prompts per model. Do not expose those internal prompt-adaptation details unless the user asks why prompts look structured.',
   'Transparent backgrounds: Nano Banana 3 outputs real alpha PNGs for Exploded (Transparent background), AI Headshots (Professional > Transparent), Layers & Cutout, and Generate prompts that explicitly ask for a transparent background. ChatGPT Images 2.5 gets a clean white background instead.',
+  'Panoramas and strips: on Nano Banana 3 only, the Render Format section of 3D, CAD and Sketch to Render, Visual Edit > Adjust, and the Generate shape menu offer 4:1 and 8:1 panoramas and 1:4 and 1:8 vertical strips. Switching to ChatGPT Images 2.5 moves them to 21:9 or 9:16.',
+  'Search the web: in Generate on Nano Banana 3 the user can turn on "Search the web" under the prompt so the model looks up real places, buildings, products or current events on Google Search before drawing; the searches and source links show under the image.',
 ];
 
 export const APP_ASSISTANT_ROUTING_RULES = [
