@@ -1140,7 +1140,7 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   context('architectureDominant', 'Keep architecture dominant', 'boolean'),
   context('contextSubtlety', 'Context subtlety', 'number', { min: 0, max: 100 }),
 
-  output('resolution', 'Global output resolution', 'string', { values: ['2k', '4k', 'custom'] }),
+  output('resolution', 'Global output resolution (8k is Nano Banana 3 only)', 'string', { values: ['2k', '4k', '8k', 'custom'] }),
   output('customResolution.width', 'Custom output width', 'number', { min: 256, max: 12000 }),
   output('customResolution.height', 'Custom output height', 'number', { min: 256, max: 12000 }),
   output('aspectRatio', 'Global output aspect ratio', 'string', { values: ['1:1', '16:9', '4:5', '9:16', 'custom'] }),

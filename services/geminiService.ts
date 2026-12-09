@@ -45,6 +45,7 @@ const NANO_BANANA_3_MASK_MAX_PIXELS = 2048 * 2048;
 const NANO_BANANA_3_MASK_MAX_ASPECT = 8;
 const NANO_BANANA_3_MASK_THRESHOLD = 16;
 const NANO_BANANA_3_HARD_MASK_NOTE = 'Hard mask: the second image is a binary edit mask aligned to the first. Change only pixels under white mask areas; black mask areas must stay identical to the base image. Never render the mask itself.';
+const NANO_BANANA_3_GUIDED_MASK_NOTE = 'Hard mask: the second image is a binary mask aligned to the first. White marks where edits may occur; change only the named target within it and keep everything else in the white area as it is. Black areas must stay identical to the base image. Never render the mask itself.';
 /** Upscale accepts at most 14 input images per request. */
 export const NANO_BANANA_3_UPSCALE_MAX_IMAGES = 14;
 const OPENAI_IMAGE_SIZE_MULTIPLE = 16;
@@ -422,6 +423,62 @@ const isValidOpenAIImageSize = (width?: number, height?: number): boolean => {
   return pixels >= OPENAI_IMAGE_MIN_PIXELS && pixels <= OPENAI_IMAGE_MAX_PIXELS;
 };
 
+/**
+ * Square dilation of a binary RGBA mask (white = editable), in place. Two
+ * separable passes with a running distance keep it linear in pixel count, so
+ * a 4 MP mask dilates in milliseconds whatever the radius.
+ */
+const dilateBinaryMask = (data: Uint8ClampedArray, width: number, height: number, radius: number): void => {
+  const on = new Uint8Array(width * height);
+  for (let index = 0; index < on.length; index += 1) on[index] = data[index * 4] > 127 ? 1 : 0;
+  const pass = (input: Uint8Array, length: number, count: number, at: (line: number, position: number) => number) => {
+    const output = new Uint8Array(input.length);
+    for (let line = 0; line < count; line += 1) {
+      let distance = Infinity;
+      for (let position = 0; position < length; position += 1) {
+        const index = at(line, position);
+        distance = input[index] ? 0 : distance + 1;
+        if (distance <= radius) output[index] = 1;
+      }
+      distance = Infinity;
+      for (let position = length - 1; position >= 0; position -= 1) {
+        const index = at(line, position);
+        distance = input[index] ? 0 : distance + 1;
+        if (distance <= radius) output[index] = 1;
+      }
+    }
+    return output;
+  };
+  const horizontal = pass(on, width, height, (row, column) => row * width + column);
+  const dilated = pass(horizontal, height, width, (column, row) => row * width + column);
+  for (let index = 0; index < dilated.length; index += 1) {
+    const value = dilated[index] ? 255 : 0;
+    data[index * 4] = value;
+    data[index * 4 + 1] = value;
+    data[index * 4 + 2] = value;
+  }
+};
+
+const IMAGE_ASPECT_RATIOS: readonly ImageAspectRatio[] = [
+  '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1',
+];
+
+/** Closest ratio Nano Banana 3 accepts, compared on a log scale. */
+const closestImageAspectRatio = (width: number, height: number): ImageAspectRatio => {
+  const target = Math.log(width / height);
+  let best: ImageAspectRatio = '1:1';
+  let bestDistance = Infinity;
+  for (const ratio of IMAGE_ASPECT_RATIOS) {
+    const [w, h] = ratio.split(':').map(Number);
+    const distance = Math.abs(Math.log(w / h) - target);
+    if (distance < bestDistance) {
+      best = ratio;
+      bestDistance = distance;
+    }
+  }
+  return best;
+};
+
 export class ImageUtils {
   static async fileToImageData(file: File): Promise<ImageData> {
     return new Promise((resolve, reject) => {
@@ -500,8 +557,9 @@ export class ImageUtils {
    */
   static async prepareNanoBanana3HardMaskPair(
     source: ImageData,
-    mask: ImageData
-  ): Promise<{ base: ImageData; mask: ImageData } | null> {
+    mask: ImageData,
+    options: { dilateFraction?: number } = {}
+  ): Promise<{ base: ImageData; mask: ImageData; aspectRatio: ImageAspectRatio } | null> {
     const loadImage = (image: ImageData) => new Promise<HTMLImageElement | null>((resolve) => {
       const element = new Image();
       element.onload = () => resolve(element);
@@ -558,12 +616,17 @@ export class ImageUtils {
     }
     // The API rejects a mask without a single editable pixel.
     if (editablePixels === 0) return null;
+    if (options.dilateFraction && options.dilateFraction > 0) {
+      const radius = Math.max(16, Math.round(Math.min(width, height) * options.dilateFraction));
+      dilateBinaryMask(data, width, height, radius);
+    }
     maskCtx.putImageData(maskPixels, 0, 0);
 
     // PNG keeps any transparent extension area intact; opaque photos travel as
     // high-quality JPEG to stay well under the 20 MB inline request limit.
     const baseMimeType: ImageMimeType = source.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
     return {
+      aspectRatio: closestImageAspectRatio(width, height),
       base: {
         ...ImageUtils.dataUrlToImageData(baseCanvas.toDataURL(baseMimeType, 0.95)),
         width,
@@ -1139,14 +1202,26 @@ export class GeminiService {
     }
 
     if (request.maskImage && isNanoBanana3Model(this.model)) {
-      const hardMask = await ImageUtils.prepareNanoBanana3HardMaskPair(request.sourceImage, request.maskImage);
+      // Guided prompts let the model finish a target slightly past the drawn
+      // selection (a whole person, a continuous surface), so the hard mask
+      // gets a margin; the local composite still restores the exact edge.
+      const isGuidedMask = maskMode === 'guided';
+      const hardMask = await ImageUtils.prepareNanoBanana3HardMaskPair(
+        request.sourceImage,
+        request.maskImage,
+        { dilateFraction: isGuidedMask ? 0.03 : 0 }
+      );
       if (hardMask) {
-        // The base already has the final canvas; a project ratio here could
-        // reframe the edit, so the model keeps the base image's proportions.
-        const { aspectRatio: _aspectRatio, ...hardMaskImageConfig } = request.generationConfig?.imageConfig || {};
+        // The base already holds the final canvas. Its own ratio is sent
+        // explicitly; otherwise the model could infer one from a reference
+        // swatch, and a project ratio could reframe the edit.
+        const hardMaskImageConfig: ImageConfig = {
+          ...request.generationConfig?.imageConfig,
+          aspectRatio: hardMask.aspectRatio,
+        };
         try {
           const hardMaskResult = await this.generate({
-            prompt: `${optimizedEditPrompt}\n\n${NANO_BANANA_3_HARD_MASK_NOTE}`,
+            prompt: `${optimizedEditPrompt}\n\n${isGuidedMask ? NANO_BANANA_3_GUIDED_MASK_NOTE : NANO_BANANA_3_HARD_MASK_NOTE}`,
             images: [hardMask.base, hardMask.mask, ...(request.referenceImages || [])],
             imageGenerationModel: request.imageGenerationModel,
             promptOptimized: true,

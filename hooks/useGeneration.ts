@@ -4058,6 +4058,9 @@ export function useGeneration(): UseGenerationReturn {
 
         const totalCount = queued.length;
         let processedCount = 0;
+        // Set once the API refuses the native upscale request shape, so the
+        // rest of the batch goes straight to the prompt-guided upscale.
+        let nativeUpscaleRejected = false;
 
         while (queued.length > 0) {
           if (abortSignal.aborted) {
@@ -4124,7 +4127,8 @@ export function useGeneration(): UseGenerationReturn {
           // Nano Banana 3's content-locked upscale: no prompt, same framing.
           const isNativeUpscale = effectiveImageGenerationModel === 'nano-banana' &&
             wf.upscaleMode === 'resolution' &&
-            wf.upscaleEngine !== 'enhance';
+            wf.upscaleEngine !== 'enhance' &&
+            !nativeUpscaleRejected;
           // Both image models render 4K-8K canvases that can take minutes;
           // match the gateway's 10-minute window.
           const isLongRunningUpscale = isOpenAIUpscale || effectiveImageGenerationModel === 'nano-banana';
@@ -4144,7 +4148,7 @@ export function useGeneration(): UseGenerationReturn {
                 syncUpscaleBatch(queued);
               }
 
-              if (isNativeUpscale) {
+              if (isNativeUpscale) try {
                 const nativeImageSize = state.output.resolution === '8k'
                   ? '8K'
                   : state.output.resolution === '4k'
@@ -4186,6 +4190,12 @@ export function useGeneration(): UseGenerationReturn {
                 }
                 upscaleSuccess = true;
                 break;
+              } catch (nativeError) {
+                const status = (nativeError as { status?: number })?.status;
+                const message = nativeError instanceof Error ? nativeError.message : '';
+                if (status !== 400 && !/\(400\)|INVALID_ARGUMENT/i.test(message)) throw nativeError;
+                console.warn('[Nano Banana 3] Native upscale was rejected; using the prompt-guided upscale instead.', nativeError);
+                nativeUpscaleRejected = true;
               }
 
               // Create a timeout-aware generation call
