@@ -1,9 +1,11 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useState } from 'react';
 import { useAppStore } from '../../../store';
 import { cn } from '../../../lib/utils';
 import { UploadedVideoEditor } from '../../video/UploadedVideoEditor';
 import { VideoLockBanner } from '../../video/VideoLockBanner';
-import { Upload, X, ArrowRight, Wand2, Layers, Type } from 'lucide-react';
+import { Upload, X, ArrowRight, Wand2, Layers, Type, Loader2 } from 'lucide-react';
+import { ImageUtils, getGeminiService, initGeminiService, isGeminiServiceInitialized } from '../../../services/geminiService';
+import { isGatewayAuthenticated } from '../../../services/apiGateway';
 
 // ── Reusable image upload zone ────────────────────────────────────────────────
 
@@ -101,6 +103,79 @@ const ImageUploadZone: React.FC<ImageUploadZoneProps> = ({
         accept="image/jpeg,image/png,image/webp"
         onChange={(e) => { if (e.target.files?.[0]) { handleFile(e.target.files[0]); e.target.value = ''; } }}
       />
+    </div>
+  );
+};
+
+// ── Create end frame ──────────────────────────────────────────────────────────
+
+const CreateEndFrame: React.FC<{
+  sourceImage: string | null;
+  onCreated: (dataUrl: string) => void;
+}> = ({ sourceImage, onCreated }) => {
+  const [change, setChange] = useState('');
+  const [isWorking, setIsWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const canRun = Boolean(sourceImage) && change.trim().length > 0 && !isWorking;
+
+  const handleCreate = async () => {
+    if (!sourceImage || !change.trim() || isWorking) return;
+    setIsWorking(true);
+    setError(null);
+    try {
+      if (!isGeminiServiceInitialized()) {
+        if (!isGatewayAuthenticated()) throw new Error('Please sign in to use AI generation.');
+        initGeminiService();
+      }
+      const prompt = `Same camera, framing and composition. Change only: ${change.trim()}. Keep every object, its position and its scale.`;
+      const response = await getGeminiService().editImage({
+        sourceImage: ImageUtils.dataUrlToImageData(sourceImage),
+        prompt,
+        editType: 'text-edit',
+        skipPromptOptimization: true,
+        activeTool: 'select',
+        imageGenerationModel: 'nano-banana',
+      });
+      const image = response.images?.[response.images.length - 1];
+      if (!image) throw new Error('No end frame came back. Try again.');
+      onCreated(image.dataUrl);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Could not create the end frame.');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 rounded-lg border border-border bg-surface-elevated p-2.5">
+      <span className="text-[10px] font-bold uppercase tracking-wider text-foreground-muted">Create end frame</span>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={change}
+          onChange={(event) => setChange(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter') void handleCreate(); }}
+          disabled={isWorking}
+          placeholder="e.g. same shot at night, lights on"
+          className="h-8 min-w-0 flex-1 rounded border border-border bg-surface-sunken px-2 text-xs text-foreground placeholder:text-foreground-muted"
+        />
+        <button
+          type="button"
+          onClick={() => void handleCreate()}
+          disabled={!canRun}
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-foreground px-2.5 text-xs font-medium text-background transition-opacity disabled:opacity-40"
+        >
+          {isWorking ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
+          <span>{isWorking ? 'Creating' : 'Create'}</span>
+        </button>
+      </div>
+      <p className="text-[10px] text-foreground-muted">
+        {sourceImage
+          ? 'Made with Nano Banana 3 from the start frame.'
+          : 'Add a start frame or an image on the canvas first.'}
+      </p>
+      {error && <p className="text-[10px] text-rose-500">{error}</p>}
     </div>
   );
 };
@@ -272,6 +347,11 @@ export const LeftVideoPanel = () => {
             value={video.endFrame}
             onChange={(url) => updateVideo({ endFrame: url })}
             aspectRatio="16/9"
+          />
+
+          <CreateEndFrame
+            sourceImage={video.startFrame ?? state.uploadedImage}
+            onCreated={(url) => updateVideo({ endFrame: url })}
           />
 
           {/* Status */}

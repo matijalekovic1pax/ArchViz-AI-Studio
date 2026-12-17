@@ -417,6 +417,7 @@ export const APP_ASSISTANT_FEATURES: Record<GenerationMode, AppAssistantFeatureG
     specificGuidance: [
       'Video Studio creates short MP4 clips from still images or straight from a prompt.',
       'Veo 3.1 renders 4-8s and supports Animate Image and Interpolate Frames, plus generated audio, people behavior and seed lock.',
+      'In Interpolate Frames, Create end frame makes the end frame from the start frame with Nano Banana 3 (for example the same shot at night); it always uses Nano Banana 3 whatever the top-bar model.',
       'Gemini Omni Flash renders 3-10s at 24fps and supports Animate Image and Text to Video; it always generates audio.',
       'Omni has no duration, seed or negative-prompt parameter — length, pacing and audio all come from the wording of the prompt.',
       'After an Omni clip, Next Generation can Edit or Extend that exact video instead of starting over.',
