@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, ChangeEvent }
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../../../store';
 import { StyleBrowserDialog } from '../../modals/StyleBrowserDialog';
-import { SectionHeader, StyleGrid, StyleReferenceUploader } from './SharedLeftComponents';
+import { SectionHeader, StyleGrid, StyleReferenceUploader, StyleReferenceExtras } from './SharedLeftComponents';
 import { cn } from '../../../lib/utils';
 import { BUILT_IN_STYLES } from '../../../engine/promptEngine';
 import { LayoutIcon, ScissorsIcon, BuildingIcon, MapIcon, X, ChevronDown } from 'lucide-react';
@@ -355,6 +355,14 @@ export const LeftRenderCADPanel = () => {
             onSetEnabled={(enabled) => updateWf({ styleReferenceEnabled: enabled })}
             onSetImage={(image) => updateWf({ styleReferenceImage: image })}
           />
+          {state.imageGenerationModel === 'nano-banana' && wf.styleReferenceEnabled && wf.styleReferenceImage && (
+            <div className="mt-2">
+              <StyleReferenceExtras
+                extras={wf.styleReferenceExtras ?? []}
+                onChange={(extras) => updateWf({ styleReferenceExtras: extras })}
+              />
+            </div>
+          )}
         </div>
 
         {/* Background/Environment Reference */}

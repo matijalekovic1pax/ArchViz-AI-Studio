@@ -74,7 +74,7 @@ import {
   type VisualEditScope,
 } from '../lib/visualEditPolicy';
 import { nanoid } from 'nanoid';
-import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, VISUAL_TRANSLATE_OTHER, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
+import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, VISUAL_TRANSLATE_OTHER, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type StyleReferenceRole, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
 
 const TEXT_ONLY_MODES: GenerationMode[] = ['material-validation', 'document-translate', 'bilingual-contract', 'cv-convert'];
 const RENDER_FORMAT_MODES: GenerationMode[] = ['render-3d', 'render-cad', 'render-sketch'];
@@ -3033,6 +3033,28 @@ export function useGeneration(): UseGenerationReturn {
         const styleImgData = dataUrlToImageData(state.workflow.styleReferenceImage);
         if (styleImgData) {
           images.push(styleImgData);
+          // Nano Banana 3 only: more style references, each tied to one role.
+          if (effectiveImageGenerationModel === 'nano-banana') {
+            const roleInstructions: Record<StyleReferenceRole, string> = {
+              look: 'take its overall look and rendering style',
+              materials: 'take only the materials and surface finishes from it',
+              lighting: 'take only the lighting and mood from it',
+              palette: 'take only the colour palette from it',
+            };
+            const extraLines: string[] = [];
+            for (const extra of (state.workflow.styleReferenceExtras ?? []).slice(0, 3)) {
+              const extraData = dataUrlToImageData(extra.image);
+              if (!extraData) continue;
+              images.push(extraData);
+              extraLines.push(`Reference ${extraLines.length + 2}: ${roleInstructions[extra.role] ?? roleInstructions.look}.`);
+            }
+            if (extraLines.length > 0) {
+              fullPrompt = [
+                fullPrompt,
+                `Style references: the first style image is reference 1 and takes its overall look. The ${extraLines.length === 1 ? 'next image is' : `next ${extraLines.length} images are`} further style references, in order. ${extraLines.join(' ')} Never copy any reference's scene, subject, composition or geometry.`,
+              ].join('\n\n');
+            }
+          }
         }
       }
 

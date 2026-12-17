@@ -197,6 +197,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
   layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
   imgToCadVector: workflow.imgToCadVector ?? null,
+  styleReferenceExtras: Array.isArray(workflow.styleReferenceExtras) ? workflow.styleReferenceExtras.slice(0, 3) : [],
   generateAspectRatio: workflow.generateAspectRatio ?? 'default',
   generateSearchGrounding: workflow.generateSearchGrounding ?? false,
   sceneComposeSearchGrounding: workflow.sceneComposeSearchGrounding ?? false,
@@ -535,6 +536,7 @@ const initialWorkflow: WorkflowSettings = {
   // Background/Environment Reference
   styleReferenceImage: null,
   styleReferenceEnabled: false,
+  styleReferenceExtras: [],
   backgroundReferenceImage: null,
   backgroundReferenceEnabled: false,
 

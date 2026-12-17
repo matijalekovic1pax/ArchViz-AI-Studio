@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, Grid, Image as ImageIcon, Palette, Upload, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { BUILT_IN_STYLES } from '../../../engine/promptEngine';
-import { StyleConfiguration } from '../../../types';
+import { StyleConfiguration, StyleReferenceExtra, StyleReferenceRole } from '../../../types';
 
 export const SectionHeader: React.FC<{ title: string }> = ({ title }) => (
   <h3 className="text-[10px] font-bold text-foreground-muted mb-2 uppercase tracking-widest">{title}</h3>
@@ -221,6 +221,84 @@ export const StyleReferenceUploader: React.FC<{
           presetContent
         )}
       </div>
+    </div>
+  );
+};
+
+export const STYLE_REFERENCE_ROLE_OPTIONS: Array<{ value: StyleReferenceRole; label: string }> = [
+  { value: 'look', label: 'Overall look' },
+  { value: 'materials', label: 'Materials' },
+  { value: 'lighting', label: 'Lighting & mood' },
+  { value: 'palette', label: 'Colour palette' },
+];
+
+export const MAX_STYLE_REFERENCE_EXTRAS = 3;
+
+/** Nano Banana 3 only: more style references, each limited to one role. */
+export const StyleReferenceExtras: React.FC<{
+  extras: StyleReferenceExtra[];
+  onChange: (extras: StyleReferenceExtra[]) => void;
+}> = ({ extras, onChange }) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (inputRef.current) inputRef.current.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const next: StyleReferenceExtra = {
+        id: `style-ref-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        image: reader.result as string,
+        role: 'look',
+      };
+      onChange([...extras, next].slice(0, MAX_STYLE_REFERENCE_EXTRAS));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="space-y-2">
+      <input ref={inputRef} type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+      {extras.map((extra, index) => (
+        <div key={extra.id} className="flex items-center gap-2">
+          <img
+            src={extra.image}
+            alt={`Style reference ${index + 2}`}
+            className="h-10 w-10 shrink-0 rounded border border-border object-cover"
+          />
+          <select
+            value={extra.role}
+            onChange={(event) => onChange(extras.map((item) => (
+              item.id === extra.id ? { ...item, role: event.target.value as StyleReferenceRole } : item
+            )))}
+            className="h-8 min-w-0 flex-1 rounded border border-border bg-surface-elevated px-2 text-xs text-foreground"
+          >
+            {STYLE_REFERENCE_ROLE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onChange(extras.filter((item) => item.id !== extra.id))}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border text-foreground-muted hover:bg-rose-500 hover:text-white transition-colors"
+            title="Remove reference"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+      {extras.length < MAX_STYLE_REFERENCE_EXTRAS && (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="h-8 w-full rounded border border-dashed border-border bg-surface-sunken text-xs text-foreground-muted hover:border-accent/60 hover:text-foreground transition-colors flex items-center justify-center gap-1.5"
+        >
+          <Upload size={12} />
+          <span>Add another reference</span>
+        </button>
+      )}
+      <p className="text-[10px] text-foreground-muted">Up to 4 references. Pick what to take from each.</p>
     </div>
   );
 };

@@ -60,6 +60,7 @@ export const APP_ASSISTANT_IMAGE_MODEL_RULES = [
 export const APP_ASSISTANT_ROUTING_RULES = [
   'Classify the user intent before answering: new image/render creation, source-to-render transformation, targeted existing-image edit, object insertion, camera angle change, upscale/restoration, video, material/document/PDF operation, or export/download.',
   '3D Rendering is for turning model/clay/viewport screenshots into polished renders. It is not the right feature for changing one chair, wall, material, sign, person, sky, or other isolated part of an already rendered image.',
+  '3D Rendering and CAD to Render on Nano Banana 3 accept up to four style references, each with a role: overall look, materials, lighting and mood, or colour palette.',
   'Visual Edit is the right feature for targeted edits to a photo or finished render. If the user asks to change chair color, seating material, wall paint, flooring, sky, lighting, people, or any selected area, route them to Visual Edit.',
   'For a user who uploaded an image/render into 3D Rendering and asks to change chair color, explain that they are using the wrong feature, switch to Visual Edit when allowed, set the Select tool, help them mark the chairs with Rect/Brush/Lasso or Auto Seating, and write a direct Edit Prompt. Visual Edit defaults to ChatGPT Images 2.5, so do not ask them to change the image model.',
   'Scene Compose is for adding referenced objects to a base scene. If the user wants to modify pixels that already exist, route to Visual Edit instead.',

@@ -380,6 +380,14 @@ export interface Render3DSettings {
   control: Render3DControl;
 }
 
+export type StyleReferenceRole = 'look' | 'materials' | 'lighting' | 'palette';
+
+export interface StyleReferenceExtra {
+  id: string;
+  image: string;
+  role: StyleReferenceRole;
+}
+
 export interface WorkflowSettings {
   // 0. Text to Image
   textPrompt: string;
@@ -398,6 +406,8 @@ export interface WorkflowSettings {
   // Background/Environment Reference
   styleReferenceImage: string | null;
   styleReferenceEnabled: boolean;
+  // Nano Banana 3 only: up to three more style references after the first.
+  styleReferenceExtras: StyleReferenceExtra[];
   backgroundReferenceImage: string | null;
   backgroundReferenceEnabled: boolean;
 
