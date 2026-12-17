@@ -282,6 +282,8 @@ export interface ImageEditRequest {
   referenceImages?: ImageData[];
   prompt: string;
   editType: 'inpaint' | 'outpaint' | 'style-transfer' | 'enhance' | 'remove' | 'replace' | 'people' | 'text-edit';
+  /** Send the prompt as written, without the AI rewrite step (precise instructions such as translation). */
+  skipPromptOptimization?: boolean;
   activeTool?: string;
   generationConfig?: GenerationConfig;
   imageGenerationModel?: ImageGenerationModel;
@@ -1273,7 +1275,7 @@ export class GeminiService {
     );
     this.emitProgress(request.generationConfig, 'ai-middle-layer', 35, 'Image edit prompt prepared.');
     this.emitProgress(request.generationConfig, 'ai-middle-layer', 55, 'Optimizing prompt for image model...');
-    const optimizedEditPrompt = await this.optimizePromptForImageGeneration(
+    const optimizedEditPrompt = request.skipPromptOptimization ? adaptedEditPrompt : await this.optimizePromptForImageGeneration(
       adaptedEditPrompt,
       images,
       request.generationConfig,

@@ -4671,7 +4671,8 @@ export function useGeneration(): UseGenerationReturn {
           shapes: VisualSelectionShape[],
           prompt: string,
           precision: 'exact' | 'blend',
-          label: string
+          label: string,
+          options: { skipPromptOptimization?: boolean } = {}
         ): Promise<GeneratedImage> => {
           const snapshot = await renderVisualSelectionSnapshot(baseUrl, shapes);
           if (!snapshot || !hasUsableVisualSelection(shapes)) {
@@ -4703,6 +4704,7 @@ export function useGeneration(): UseGenerationReturn {
               referenceImages,
               prompt: promptForAttempt,
               editType: 'inpaint',
+              skipPromptOptimization: options.skipPromptOptimization,
               activeTool: 'select',
               imageGenerationModel: 'nano-banana',
               generationConfig: generationConfigWithAbort,
@@ -4791,7 +4793,7 @@ export function useGeneration(): UseGenerationReturn {
           updateProgress(15);
           let image: GeneratedImage;
           if (hasUsableVisualSelection(shapes)) {
-            image = await runMaskedEdit(sourceImageUrl, shapes, prompt, translate.precision, 'Translate text');
+            image = await runMaskedEdit(sourceImageUrl, shapes, prompt, translate.precision, 'Translate text', { skipPromptOptimization: true });
           } else {
             const sourceImage = dataUrlToImageData(sourceImageUrl);
             if (!sourceImage) {
@@ -4805,6 +4807,7 @@ export function useGeneration(): UseGenerationReturn {
                 sourceImage,
                 prompt: promptForAttempt,
                 editType: 'text-edit',
+                skipPromptOptimization: true,
                 activeTool: 'select',
                 imageGenerationModel: 'nano-banana',
                 generationConfig: generationConfigWithAbort,
