@@ -1471,6 +1471,148 @@ const createGuidanceMaskDataUrl = async (
   return canvas.toDataURL('image/png');
 };
 
+/**
+ * Nano Banana 3 Blend: how far past the selection the model may paint so it
+ * can finish an object (a fly's head, a chair leg) that crosses the edge.
+ */
+const getNanoBanana3BlendMarginPx = (width: number, height: number): number =>
+  Math.round(Math.min(160, Math.max(18, Math.max(width, height) * 0.04)));
+
+/** Grows a white-on-black selection mask outward by roughly `radius` pixels. */
+const createDilatedMaskDataUrl = async (maskDataUrl: string, radius: number): Promise<string> => {
+  const mask = await loadCanvasImage(maskDataUrl);
+  const width = mask.naturalWidth || mask.width;
+  const height = mask.naturalHeight || mask.height;
+  if (!width || !height) return maskDataUrl;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return maskDataUrl;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, width, height);
+  // A blur spreads the selection; thresholding it low turns the spread into
+  // a solid band, i.e. a dilation.
+  ctx.filter = `blur(${Math.max(1, Math.round(radius / 2))}px)`;
+  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.filter = 'none';
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const pixels = imageData.data;
+  for (let pixel = 0; pixel < pixels.length; pixel += 4) {
+    const value = (pixels[pixel] + pixels[pixel + 1] + pixels[pixel + 2]) / 3 > 6 ? 255 : 0;
+    pixels[pixel] = value;
+    pixels[pixel + 1] = value;
+    pixels[pixel + 2] = value;
+    pixels[pixel + 3] = 255;
+  }
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL('image/png');
+};
+
+/** Blurs a single-channel 0-255 map with the canvas filter. */
+const blurAlphaMap = (alpha: Uint8ClampedArray, width: number, height: number, radius: number): Uint8ClampedArray => {
+  if (radius <= 0) return alpha;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return alpha;
+  const imageData = ctx.createImageData(width, height);
+  for (let index = 0, pixel = 0; index < alpha.length; index += 1, pixel += 4) {
+    imageData.data[pixel] = alpha[index];
+    imageData.data[pixel + 1] = alpha[index];
+    imageData.data[pixel + 2] = alpha[index];
+    imageData.data[pixel + 3] = 255;
+  }
+  ctx.putImageData(imageData, 0, 0);
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const outCtx = out.getContext('2d');
+  if (!outCtx) return alpha;
+  outCtx.fillStyle = '#000';
+  outCtx.fillRect(0, 0, width, height);
+  outCtx.filter = `blur(${radius}px)`;
+  outCtx.drawImage(canvas, 0, 0);
+  const pixels = outCtx.getImageData(0, 0, width, height).data;
+  const result = new Uint8ClampedArray(alpha.length);
+  for (let index = 0, pixel = 0; index < result.length; index += 1, pixel += 4) result[index] = pixels[pixel];
+  return result;
+};
+
+/**
+ * Composites a Nano Banana 3 Blend edit. Inside the selection the edit is
+ * kept in full; in the margin around it, only pixels the model actually
+ * changed are kept (the part of a new object or its shadow that crosses the
+ * edge), faded out towards the margin's outer border. Untouched margin
+ * pixels stay the original, so nothing else shifts.
+ */
+const compositeNanoBanana3BlendResult = async (
+  sourceDataUrl: string,
+  generated: GeneratedImage,
+  selectedMaskDataUrl: string,
+  marginMaskDataUrl: string
+): Promise<GeneratedImage> => {
+  const [source, generatedImage, selectedMask, marginMask] = await Promise.all([
+    loadCanvasImage(sourceDataUrl),
+    loadCanvasImage(generated.dataUrl),
+    loadCanvasImage(selectedMaskDataUrl),
+    loadCanvasImage(marginMaskDataUrl),
+  ]);
+  const width = source.naturalWidth || source.width;
+  const height = source.naturalHeight || source.height;
+  if (!width || !height) return generated;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const editCanvas = document.createElement('canvas');
+  editCanvas.width = width;
+  editCanvas.height = height;
+  const editCtx = editCanvas.getContext('2d');
+  if (!ctx || !editCtx) return generated;
+  ctx.drawImage(source, 0, 0, width, height);
+  editCtx.drawImage(generatedImage, 0, 0, width, height);
+
+  const selection = getSelectionAlpha(selectedMask, width, height);
+  const margin = getSelectionAlpha(marginMask, width, height);
+  if (!selection || !margin) return generated;
+  const marginPx = getNanoBanana3BlendMarginPx(width, height);
+  // Soft selection edge (a couple of pixels) so the outline never shows.
+  const softSelection = blurAlphaMap(selection, width, height, Math.max(1, Math.round(marginPx / 24)));
+  // Allowed zone fades to zero at the margin's outer border.
+  const allowed = blurAlphaMap(margin, width, height, Math.max(2, Math.round(marginPx / 4)));
+
+  const sourceData = ctx.getImageData(0, 0, width, height);
+  const editedData = editCtx.getImageData(0, 0, width, height);
+  const sourcePixels = sourceData.data;
+  const editedPixels = editedData.data;
+
+  // Where the model changed something meaningful, closed and feathered so
+  // an object's soft edge and shadow come along without speckle.
+  const change = new Uint8ClampedArray(width * height);
+  for (let index = 0, pixel = 0; index < change.length; index += 1, pixel += 4) {
+    if (margin[index] < 128) continue;
+    change[index] = clampByte(255 * smoothStep(14, 38, getPixelMaxDelta(sourcePixels, editedPixels, pixel)));
+  }
+  const changeSoft = blurAlphaMap(change, width, height, Math.max(1, Math.round(marginPx / 30)));
+
+  for (let index = 0, pixel = 0; index < change.length; index += 1, pixel += 4) {
+    const inside = softSelection[index] / 255;
+    const outside = Math.min(1, (changeSoft[index] / 255) * 1.8) * (allowed[index] / 255);
+    const alpha = Math.max(inside, outside);
+    if (alpha <= 0.004) continue;
+    const inverse = 1 - alpha;
+    sourcePixels[pixel] = clampByte(sourcePixels[pixel] * inverse + editedPixels[pixel] * alpha);
+    sourcePixels[pixel + 1] = clampByte(sourcePixels[pixel + 1] * inverse + editedPixels[pixel + 1] * alpha);
+    sourcePixels[pixel + 2] = clampByte(sourcePixels[pixel + 2] * inverse + editedPixels[pixel + 2] * alpha);
+    sourcePixels[pixel + 3] = clampByte(sourcePixels[pixel + 3] * inverse + editedPixels[pixel + 3] * alpha);
+  }
+  ctx.putImageData(sourceData, 0, 0);
+  return generatedImageFromDataUrl(canvas.toDataURL('image/png'));
+};
+
 const createEditableMaskDataUrl = async (maskDataUrl: string, invert: boolean, alphaMask = false): Promise<string> => {
   if (!invert && !alphaMask) return maskDataUrl;
   const mask = await loadCanvasImage(maskDataUrl);
@@ -4499,9 +4641,15 @@ export function useGeneration(): UseGenerationReturn {
             throw new Error(`${label}: the selection is empty. Draw it again before applying.`);
           }
           const selectedMaskDataUrl = snapshot.canvas.toDataURL('image/png');
-          const maskForModel = precision === 'blend'
-            ? await createGuidanceMaskDataUrl(selectedMaskDataUrl, featherAmount)
-            : selectedMaskDataUrl;
+          // Blend lets the model paint a margin past the selection so objects
+          // that cross the edge are finished, not clipped.
+          const marginMaskDataUrl = precision === 'blend'
+            ? await createDilatedMaskDataUrl(
+                selectedMaskDataUrl,
+                getNanoBanana3BlendMarginPx(snapshot.canvas.width, snapshot.canvas.height)
+              )
+            : null;
+          const maskForModel = marginMaskDataUrl ?? selectedMaskDataUrl;
           const editableMask = dataUrlToImageData(await createEditableMaskDataUrl(maskForModel, false));
           const sourceImage = dataUrlToImageData(baseUrl);
           if (!sourceImage || !editableMask) {
@@ -4529,10 +4677,9 @@ export function useGeneration(): UseGenerationReturn {
             throw new Error(`${label}: Nano Banana 3 returned no image.`);
           }
           if (response.hardMaskApplied === false) guidedFallbacks += 1;
-          return compositeVisualEditResult(baseUrl, generated, selectedMaskDataUrl, false, {
-            seamless: precision === 'blend',
-            featherAmount,
-          });
+          return marginMaskDataUrl
+            ? compositeNanoBanana3BlendResult(baseUrl, generated, selectedMaskDataUrl, marginMaskDataUrl)
+            : compositeVisualEditResult(baseUrl, generated, selectedMaskDataUrl, false);
         };
 
         if (activeVisualTool === 'fill') {
@@ -4734,9 +4881,28 @@ export function useGeneration(): UseGenerationReturn {
         const effectiveFeatherAmount = state.workflow.visualSelection.featherEnabled
           ? state.workflow.visualSelection.featherAmount
           : 0;
-        const guidanceMaskDataUrl = shouldUseSelectionMask && selectedMaskDataUrl && maskMode === 'guided' && !willUseFullFrameOpenAIEdit
-          ? await createGuidanceMaskDataUrl(selectedMaskDataUrl, effectiveFeatherAmount)
-          : selectedMaskDataUrl;
+        // Nano Banana 3 Blend: a hard mask grown past the selection, then a
+        // composite that keeps whatever the model drew across the edge.
+        const usesNanoBanana3Blend = Boolean(
+          shouldUseSelectionMask &&
+          selectedMaskDataUrl &&
+          selectionSnapshot &&
+          maskMode === 'guided' &&
+          !editOutsideSelection &&
+          effectiveImageGenerationModel === 'nano-banana' &&
+          !willUseFullFrameOpenAIEdit
+        );
+        const nanoBanana3MarginMaskDataUrl = usesNanoBanana3Blend
+          ? await createDilatedMaskDataUrl(
+              selectedMaskDataUrl!,
+              getNanoBanana3BlendMarginPx(selectionSnapshot!.canvas.width, selectionSnapshot!.canvas.height)
+            )
+          : null;
+        const guidanceMaskDataUrl = nanoBanana3MarginMaskDataUrl
+          ? nanoBanana3MarginMaskDataUrl
+          : shouldUseSelectionMask && selectedMaskDataUrl && maskMode === 'guided' && !willUseFullFrameOpenAIEdit
+            ? await createGuidanceMaskDataUrl(selectedMaskDataUrl, effectiveFeatherAmount)
+            : selectedMaskDataUrl;
         const editableMaskDataUrl = shouldUseSelectionMask && guidanceMaskDataUrl && !willUseFullFrameOpenAIEdit
           ? isOpenAIVisualEdit
             ? await createOpenAIEditableMaskDataUrl(guidanceMaskDataUrl, editOutsideSelection)
@@ -5023,10 +5189,12 @@ export function useGeneration(): UseGenerationReturn {
 
                 const finalizedImages = await Promise.all(
                   editResult.images.map((image) =>
-                    compositeVisualEditResult(sourceImageUrl!, image, selectedMaskDataUrl, editOutsideSelection, {
-                      seamless: !editOutsideSelection && maskMode !== 'strict',
-                      featherAmount: effectiveFeatherAmount,
-                    })
+                    nanoBanana3MarginMaskDataUrl
+                      ? compositeNanoBanana3BlendResult(sourceImageUrl!, image, selectedMaskDataUrl, nanoBanana3MarginMaskDataUrl)
+                      : compositeVisualEditResult(sourceImageUrl!, image, selectedMaskDataUrl, editOutsideSelection, {
+                          seamless: !editOutsideSelection && maskMode !== 'strict',
+                          featherAmount: effectiveFeatherAmount,
+                        })
                   )
                 );
                 nonPreciseEditComposited = true;

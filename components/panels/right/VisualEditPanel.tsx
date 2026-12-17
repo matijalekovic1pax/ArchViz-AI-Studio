@@ -3,6 +3,7 @@ import { useAppStore } from '../../../store';
 import type { ImageGenerationModel, VisualSelectionPoint, VisualSelectionShape } from '../../../types';
 import { Toggle } from '../../ui/Toggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
+import { SelectionEdgeHelp, SELECTION_EDGE_SUMMARY, type SelectionEdgeOption } from './SelectionEdgeHelp';
 import { SectionDesc, SliderControl, SunPositionWidget, ColorPicker } from './SharedRightComponents';
 import { AUTO_SELECTION_MODEL, ImageUtils, getGeminiService, initGeminiService, isGeminiServiceInitialized } from '../../../services/geminiService';
 import { isGatewayAuthenticated } from '../../../services/apiGateway';
@@ -2792,9 +2793,12 @@ export const VisualEditPanel = () => {
     { label: 'Exact', value: 'exact' },
     { label: 'Blend', value: 'blend' },
   ];
-  const precisionHelp = (precision: string) => precision === 'exact'
-    ? 'Exact: nothing outside the selection changes, and the edit stops at its edge.'
-    : 'Blend: the edit may finish a surface or object slightly past the edge, then is blended back in.';
+  const precisionHelp = (precision: SelectionEdgeOption, options?: SelectionEdgeOption[]) => (
+    <p className="text-[10px] leading-relaxed text-foreground-muted">
+      {SELECTION_EDGE_SUMMARY[precision]}
+      <SelectionEdgeHelp options={options} />
+    </p>
+  );
 
   // Tools whose selection becomes a Nano Banana 3 hard mask.
   const usesNanoBananaMask = wf.visualEditImageGenerationModel === 'nano-banana' &&
@@ -2811,11 +2815,7 @@ export const VisualEditPanel = () => {
         options={[{ label: 'Auto', value: 'auto' }, ...precisionOptions]}
         onChange={(value) => updateWf({ visualMaskPrecision: value })}
       />
-      <p className="text-[10px] leading-relaxed text-foreground-muted">
-        {wf.visualMaskPrecision === 'auto'
-          ? 'Auto: Background is exact, every other tool blends.'
-          : precisionHelp(wf.visualMaskPrecision)}
-      </p>
+      {precisionHelp(wf.visualMaskPrecision)}
     </div>
   );
 
@@ -2869,7 +2869,7 @@ export const VisualEditPanel = () => {
                 options={precisionOptions}
                 onChange={(value) => updateFill({ precision: value })}
               />
-              <p className="text-[10px] leading-relaxed text-foreground-muted">{precisionHelp(wf.visualFill.precision)}</p>
+              {precisionHelp(wf.visualFill.precision, ['exact', 'blend'])}
             </div>
 
             <div className="space-y-2">
@@ -3004,7 +3004,7 @@ export const VisualEditPanel = () => {
                 options={precisionOptions}
                 onChange={(value) => updateRegions({ precision: value })}
               />
-              <p className="text-[10px] leading-relaxed text-foreground-muted">{precisionHelp(wf.visualRegions.precision)}</p>
+              {precisionHelp(wf.visualRegions.precision, ['exact', 'blend'])}
             </div>
 
             {visualReferenceControls}
