@@ -74,7 +74,7 @@ import {
   type VisualEditScope,
 } from '../lib/visualEditPolicy';
 import { nanoid } from 'nanoid';
-import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
+import { AI_SLOP_UPSCALE_IMAGE_MODEL, VISUAL_EDIT_IMAGE_MODEL, isVisualNanoBanana3Tool, VISUAL_TRANSLATE_OTHER, isNanoBanana3ExtremeAspectRatio, fallbackForExtremeAspectRatio, type AppState, type BilingualContractOutput, type CvConversionOutput, type CvConversionProgress, type DocumentTranslateOutput, type DocumentTranslateQueueItem, type GenerationMode, type GenerationProgressStage, type TranslationProgress, type VideoGenerationProgress, type VisualSelectionShape, type XlsxTranslationStats } from '../types';
 
 const TEXT_ONLY_MODES: GenerationMode[] = ['material-validation', 'document-translate', 'bilingual-contract', 'cv-convert'];
 const RENDER_FORMAT_MODES: GenerationMode[] = ['render-3d', 'render-cad', 'render-sketch'];
@@ -4598,7 +4598,7 @@ export function useGeneration(): UseGenerationReturn {
         upscaleBatchSnapshotRef.current = null;
         result = { text: null, images: imagesOut };
       } else if (isVisualEditMode && isVisualNanoBanana3Tool(state.workflow.activeTool)) {
-        // Fill and Regions: Nano Banana 3 hard-mask edits. Every result is
+        // Fill, Regions and Translate text: Nano Banana 3 edits. Masked results are
         // composited back through the user's own selection, so pixels outside
         // it are restored from the source on every path.
         updateProgress(8);
@@ -4624,7 +4624,9 @@ export function useGeneration(): UseGenerationReturn {
         const referenceImage = await normalizeGatewayImageEditReference(
           state.workflow.visualReferenceImage ? dataUrlToImageData(state.workflow.visualReferenceImage) : null
         );
-        const referenceImages = referenceImage ? [referenceImage] : undefined;
+        // Translate text works from the image alone; a stray reference would
+        // only invite the model to copy from it.
+        const referenceImages = referenceImage && activeVisualTool !== 'translate' ? [referenceImage] : undefined;
         let guidedFallbacks = 0;
 
         // One masked edit of `baseUrl` inside `shapes`, returned at the full
@@ -4733,6 +4735,55 @@ export function useGeneration(): UseGenerationReturn {
             });
           }
           result = { text: null, images: [images[0]] };
+        } else if (activeVisualTool === 'translate') {
+          const translate = state.workflow.visualTranslate;
+          const language = (translate.language === VISUAL_TRANSLATE_OTHER ? translate.customLanguage : translate.language).trim();
+          if (!language) {
+            throw new Error('Type the language to translate into.');
+          }
+          const extra = translate.instruction.trim();
+          const prompt = [
+            `Translate every visible piece of text in this image into ${language}.`,
+            'Keep the exact position, size, font style, colour, weight, alignment, spacing and perspective of each text element, so the new text looks like the original lettering.',
+            'Keep everything that is not text identical: every object, surface, material, light, shadow, person and the whole composition.',
+            'Do not translate proper names, brand names, logos, units, numbers or codes unless told to.',
+            'Keep the translated text legible and correctly spelled, with the characters of the target language drawn properly. If a translation is longer, fit it inside the same area by tightening letter spacing rather than changing the layout.',
+            'Leave text that is already in the target language as it is.',
+            extra ? `Additional instruction from the user, which takes priority: ${extra}` : '',
+          ].filter(Boolean).join(' ');
+          const shapes = state.workflow.visualSelections;
+          updateGenerationStage('aiLayer');
+          updateProgress(15);
+          let image: GeneratedImage;
+          if (hasUsableVisualSelection(shapes)) {
+            image = await runMaskedEdit(sourceImageUrl, shapes, prompt, translate.precision, 'Translate text');
+          } else {
+            const sourceImage = dataUrlToImageData(sourceImageUrl);
+            if (!sourceImage) {
+              throw new Error('Failed to prepare the source image for Translate text.');
+            }
+            const response = await runImageGeneration(
+              'nano banana 3 translate text',
+              prompt,
+              [sourceImage],
+              (promptForAttempt) => service.editImage({
+                sourceImage,
+                prompt: promptForAttempt,
+                editType: 'text-edit',
+                activeTool: 'select',
+                imageGenerationModel: 'nano-banana',
+                generationConfig: generationConfigWithAbort,
+              }),
+              prompt
+            );
+            const generated = pickFinalImage(response.images);
+            if (!generated) {
+              throw new Error('Translate text: Nano Banana 3 returned no image.');
+            }
+            image = generated;
+          }
+          assertVisualEditSessionCurrent();
+          result = { text: null, images: [image] };
         } else {
           const settings = state.workflow.visualRegions;
           const regions = settings.regions.filter((region) => region.prompt.trim() && hasUsableVisualSelection(region.shapes));

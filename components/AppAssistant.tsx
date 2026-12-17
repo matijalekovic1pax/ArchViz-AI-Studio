@@ -776,6 +776,13 @@ const getAssistantGenerationReadiness = (
       if (state.workflow.activeTool === 'regions' && state.workflow.visualRegions.regions.length === 0) {
         return { ready: false, message: 'Add at least one region (a selection plus an instruction) before applying Regions.' };
       }
+      if (
+        state.workflow.activeTool === 'translate' &&
+        state.workflow.visualTranslate.language === 'other' &&
+        !state.workflow.visualTranslate.customLanguage.trim()
+      ) {
+        return { ready: false, message: 'Type the language to translate into before applying Translate text.' };
+      }
       if (state.workflow.activeTool === 'fill' && !state.workflow.visualFill.prompt.trim()) {
         return { ready: false, message: 'Describe what should fill the selection before applying Fill.' };
       }

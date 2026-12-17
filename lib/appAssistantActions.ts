@@ -694,7 +694,7 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   workflow('mpAnnotations.scaleBar', 'Scale bar', 'boolean', ['masterplan']),
 
   workflow('activeTool', 'Visual Edit tool', 'string', ['visual-edit'], {
-    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people', 'fill', 'regions'],
+    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people', 'fill', 'regions', 'translate'],
   }),
   workflow('visualPrompt', 'Visual edit prompt', 'string', ['visual-edit']),
   workflow('visualMaskPrecision', 'Selection edge on Nano Banana 3 (auto, exact or blend)', 'string', ['visual-edit'], {
@@ -703,6 +703,12 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   workflow('visualFill.prompt', 'Fill tool instruction', 'string', ['visual-edit']),
   workflow('visualFill.variations', 'Fill tool variation count', 'number', ['visual-edit'], { min: 1, max: 4 }),
   workflow('visualFill.precision', 'Fill tool edge (exact or blend)', 'string', ['visual-edit'], {
+    values: ['exact', 'blend'],
+  }),
+  workflow('visualTranslate.language', 'Translate text target language (e.g. English, Spanish, Croatian, or other)', 'string', ['visual-edit']),
+  workflow('visualTranslate.customLanguage', 'Translate text language when the language is other', 'string', ['visual-edit']),
+  workflow('visualTranslate.instruction', 'Translate text extra instruction', 'string', ['visual-edit']),
+  workflow('visualTranslate.precision', 'Translate text edge when a selection is used (exact or blend)', 'string', ['visual-edit'], {
     values: ['exact', 'blend'],
   }),
   workflow('visualRegions.precision', 'Regions tool edge (exact or blend)', 'string', ['visual-edit'], {

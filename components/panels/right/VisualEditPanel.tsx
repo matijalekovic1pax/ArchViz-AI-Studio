@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { useAppStore } from '../../../store';
-import type { ImageGenerationModel, VisualSelectionPoint, VisualSelectionShape } from '../../../types';
+import { VISUAL_TRANSLATE_LANGUAGES, VISUAL_TRANSLATE_OTHER, type ImageGenerationModel, type VisualSelectionPoint, type VisualSelectionShape } from '../../../types';
 import { Toggle } from '../../ui/Toggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { SelectionEdgeHelp, SELECTION_EDGE_SUMMARY, type SelectionEdgeOption } from './SelectionEdgeHelp';
@@ -2785,6 +2785,8 @@ export const VisualEditPanel = () => {
 
   const updateFill = (updates: Partial<typeof wf.visualFill>) =>
     updateWf({ visualFill: { ...wf.visualFill, ...updates } });
+  const updateTranslate = (updates: Partial<typeof wf.visualTranslate>) =>
+    updateWf({ visualTranslate: { ...wf.visualTranslate, ...updates } });
   const updateRegions = (updates: Partial<typeof wf.visualRegions>) =>
     updateWf({ visualRegions: { ...wf.visualRegions, ...updates } });
   const hasCurrentSelection = hasUsableVisualSelection(wf.visualSelections);
@@ -3008,6 +3010,60 @@ export const VisualEditPanel = () => {
             </div>
 
             {visualReferenceControls}
+          </div>
+        );
+      case 'translate':
+        return (
+          <div className="space-y-4 animate-fade-in">
+            <SectionDesc>
+              Translate the text in the image and keep its look. Select an area to limit it, or leave the selection empty to translate the whole image.
+            </SectionDesc>
+            {renderSelectionDrawControls(false)}
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Translate into</label>
+              <select
+                className="w-full bg-surface-elevated border border-border rounded text-xs h-8 px-2"
+                value={wf.visualTranslate.language}
+                onChange={(event) => updateTranslate({ language: event.target.value })}
+              >
+                {VISUAL_TRANSLATE_LANGUAGES.map((language) => (
+                  <option key={language} value={language}>{language}</option>
+                ))}
+                <option value={VISUAL_TRANSLATE_OTHER}>Other</option>
+              </select>
+              {wf.visualTranslate.language === VISUAL_TRANSLATE_OTHER && (
+                <input
+                  type="text"
+                  value={wf.visualTranslate.customLanguage}
+                  onChange={(event) => updateTranslate({ customLanguage: event.target.value })}
+                  placeholder="e.g. Dutch"
+                  className="w-full bg-surface-elevated border border-border rounded text-xs h-8 px-2 focus:outline-none focus:border-accent"
+                />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Instruction (optional)</label>
+              <textarea
+                value={wf.visualTranslate.instruction}
+                onChange={(event) => updateTranslate({ instruction: event.target.value })}
+                placeholder="e.g. keep brand names, only the signage"
+                className="w-full min-h-[64px] resize-none bg-surface-elevated border border-border rounded text-xs p-2 leading-relaxed focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            {hasCurrentSelection && (
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-foreground block">Edge</label>
+                <SegmentedControl
+                  value={wf.visualTranslate.precision}
+                  options={precisionOptions}
+                  onChange={(value) => updateTranslate({ precision: value })}
+                />
+                {precisionHelp(wf.visualTranslate.precision, ['exact', 'blend'])}
+              </div>
+            )}
           </div>
         );
       case 'select':
@@ -4803,6 +4859,8 @@ export const VisualEditPanel = () => {
         return 'Fill';
       case 'regions':
         return 'Regions';
+      case 'translate':
+        return 'Translate text';
       default:
         return 'Tool';
     }

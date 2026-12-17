@@ -3,7 +3,7 @@ import React from 'react';
 import { useAppStore } from '../../../store';
 import { SectionHeader } from './SharedLeftComponents';
 import { cn } from '../../../lib/utils';
-import { MousePointer, Paintbrush, Sun, Home, Cloud, Trash2, Wrench, Expand, Image, Users, WandSparkles, ListOrdered } from 'lucide-react';
+import { MousePointer, Paintbrush, Sun, Home, Cloud, Trash2, Wrench, Expand, Image, Users, WandSparkles, ListOrdered, Languages } from 'lucide-react';
 
 export const LeftVisualEditPanel = () => {
     const { state, dispatch } = useAppStore();
@@ -24,6 +24,7 @@ export const LeftVisualEditPanel = () => {
     const nanoBananaTools = [
        { id: 'fill', icon: WandSparkles, label: 'Fill' },
        { id: 'regions', icon: ListOrdered, label: 'Regions' },
+       { id: 'translate', icon: Languages, label: 'Translate text' },
     ];
 
     return (

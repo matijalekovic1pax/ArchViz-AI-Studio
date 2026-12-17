@@ -281,7 +281,7 @@ export interface ImageEditRequest {
   nanoBanana3HardMask?: boolean;
   referenceImages?: ImageData[];
   prompt: string;
-  editType: 'inpaint' | 'outpaint' | 'style-transfer' | 'enhance' | 'remove' | 'replace' | 'people';
+  editType: 'inpaint' | 'outpaint' | 'style-transfer' | 'enhance' | 'remove' | 'replace' | 'people' | 'text-edit';
   activeTool?: string;
   generationConfig?: GenerationConfig;
   imageGenerationModel?: ImageGenerationModel;
@@ -1234,6 +1234,11 @@ export class GeminiService {
           ? `${maskInstructions} Replace the target indicated by the ${editGuidanceLabel} with: ${request.prompt}. Keep the replacement anchored to the selected target while allowing natural blending, contact shadows, reflections, and occlusion beyond the guidance edge where necessary.`
           : `${maskInstructions} Replace only the allowed masked area with: ${request.prompt}. Blend seamlessly at the boundary and preserve every locked pixel.`;
         break;
+      case 'text-edit':
+        // Whole-image text edit. With a mask, the masked-edit wrappers already
+        // bound the area, so the instruction goes in as written.
+        editPrompt = `${maskInstructions} ${request.prompt}`;
+        break;
       case 'people':
         editPrompt = maskMode === 'guided'
           ? `${maskInstructions} Edit, add, replace, or refine human figures and their immediate personal accessories indicated by the ${editGuidanceLabel} according to this instruction: ${request.prompt}. Do not render any part of the instruction as visible text, captions, labels, handwriting, signage, UI, or graphic overlays. When the instruction asks for automatic repopulation or new people, selected non-person pixels may guide plausible people placement; otherwise replace or refine targeted people only. Preserve architecture, floors, furniture, signage, lighting, camera, and perspective. Selected non-person pixels are context and must be naturally reconstructed around the people, not filled with text, white shapes, or decorative marks.`
@@ -1251,7 +1256,8 @@ export class GeminiService {
       enhance: 'adjust',
       remove: 'remove',
       replace: 'object',
-      people: 'people'
+      people: 'people',
+      'text-edit': 'select'
     };
     this.emitProgress(request.generationConfig, 'ai-middle-layer', 8, 'Preparing image edit prompt...');
     const adaptedEditPrompt = adaptPromptForImageGenerationModel(

@@ -205,8 +205,8 @@ export type VisualSelectionShape =
   | { id: string; type: 'lasso'; points: VisualSelectionPoint[] };
 
 /** Visual Edit tools that only run on Nano Banana 3's hard-mask editing. */
-export type VisualNanoBanana3Tool = 'fill' | 'regions';
-export const VISUAL_NANO_BANANA_3_TOOLS: readonly VisualNanoBanana3Tool[] = ['fill', 'regions'];
+export type VisualNanoBanana3Tool = 'fill' | 'regions' | 'translate';
+export const VISUAL_NANO_BANANA_3_TOOLS: readonly VisualNanoBanana3Tool[] = ['fill', 'regions', 'translate'];
 export const isVisualNanoBanana3Tool = (tool: string): tool is VisualNanoBanana3Tool =>
   (VISUAL_NANO_BANANA_3_TOOLS as readonly string[]).includes(tool);
 
@@ -225,6 +225,22 @@ export interface VisualFillSettings {
   variants: VisualEditVariant[];
   /** Canvas image the variants were generated from. */
   variantsSource: string | null;
+}
+
+export const VISUAL_TRANSLATE_LANGUAGES = [
+  'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese',
+  'Chinese (Simplified)', 'Japanese', 'Korean', 'Arabic', 'Russian', 'Croatian', 'Serbian',
+] as const;
+export const VISUAL_TRANSLATE_OTHER = 'other';
+
+export interface VisualTranslateSettings {
+  /** A language from the list, or 'other' to use customLanguage. */
+  language: string;
+  customLanguage: string;
+  /** Optional extra instruction, e.g. "keep brand names". */
+  instruction: string;
+  /** Edge used when a selection limits the area. */
+  precision: Exclude<VisualMaskPrecision, 'auto'>;
 }
 
 export interface VisualRegion {
@@ -543,6 +559,7 @@ export interface WorkflowSettings {
   visualMaskPrecision: VisualMaskPrecision;
   visualFill: VisualFillSettings;
   visualRegions: VisualRegionSettings;
+  visualTranslate: VisualTranslateSettings;
   visualReferenceImage: string | null;
   visualSelection: {
     mode: 'rect' | 'brush' | 'lasso' | 'ai' | 'erase' | 'adjust';

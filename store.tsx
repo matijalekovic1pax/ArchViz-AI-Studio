@@ -204,6 +204,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
     : 'auto',
   visualFill: { ...DEFAULT_VISUAL_FILL_SETTINGS, ...(workflow.visualFill || {}) },
   visualRegions: { ...DEFAULT_VISUAL_REGION_SETTINGS, ...(workflow.visualRegions || {}) },
+  visualTranslate: { ...DEFAULT_VISUAL_TRANSLATE_SETTINGS, ...(workflow.visualTranslate || {}) },
   // Projects saved before Visual Edit had a model choice were GPT-only.
   visualEditImageGenerationModel: workflow.visualEditImageGenerationModel
     ? normalizeImageGenerationModel(workflow.visualEditImageGenerationModel)
@@ -277,6 +278,13 @@ const DEFAULT_VISUAL_FILL_SETTINGS: WorkflowSettings['visualFill'] = {
   variantsSource: null,
 };
 
+const DEFAULT_VISUAL_TRANSLATE_SETTINGS: WorkflowSettings['visualTranslate'] = {
+  language: 'English',
+  customLanguage: '',
+  instruction: '',
+  precision: 'exact',
+};
+
 const DEFAULT_VISUAL_REGION_SETTINGS: WorkflowSettings['visualRegions'] = {
   regions: [],
   precision: 'exact',
@@ -297,7 +305,7 @@ const shouldLockAiSlopModel = (mode: AppState['mode'], workflow: WorkflowSetting
 
 const getLockedImageGenerationModel = (mode: AppState['mode'], workflow: WorkflowSettings): ImageGenerationModel | null => {
   if (mode === 'visual-edit' && workflow.activeTool === 'adjust') return VISUAL_EDIT_IMAGE_MODEL;
-  // Fill and Regions are built on Nano Banana 3's hard mask. Locking here
+  // Fill, Regions and Translate text are built on Nano Banana 3's hard mask. Locking here
   // leaves the stored Visual Edit model choice untouched for the other tools.
   if (mode === 'visual-edit' && isVisualNanoBanana3Tool(workflow.activeTool)) return 'nano-banana';
   if (mode === 'visual-edit' && workflow.activeTool !== 'extend') {
@@ -652,6 +660,7 @@ const initialWorkflow: WorkflowSettings = {
   visualMaskPrecision: 'auto',
   visualFill: DEFAULT_VISUAL_FILL_SETTINGS,
   visualRegions: DEFAULT_VISUAL_REGION_SETTINGS,
+  visualTranslate: DEFAULT_VISUAL_TRANSLATE_SETTINGS,
   visualReferenceImage: null,
   visualSelection: {
     mode: 'rect',
