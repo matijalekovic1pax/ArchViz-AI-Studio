@@ -199,6 +199,8 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   imgToCadVector: workflow.imgToCadVector ?? null,
   generateAspectRatio: workflow.generateAspectRatio ?? 'default',
   generateSearchGrounding: workflow.generateSearchGrounding ?? false,
+  sceneComposeSearchGrounding: workflow.sceneComposeSearchGrounding ?? false,
+  masterplanSearchGrounding: workflow.masterplanSearchGrounding ?? false,
   visualMaskPrecision: workflow.visualMaskPrecision === 'exact' || workflow.visualMaskPrecision === 'blend'
     ? workflow.visualMaskPrecision
     : 'auto',
@@ -1047,6 +1049,8 @@ const initialWorkflow: WorkflowSettings = {
   imgToCadVector: null,
   generateAspectRatio: 'default',
   generateSearchGrounding: false,
+  sceneComposeSearchGrounding: false,
+  masterplanSearchGrounding: false,
 
   // 12. Video Studio
   videoState: initialVideoState,
@@ -1274,7 +1278,9 @@ const withoutNanoBanana3OnlySettings = (workflow: WorkflowSettings): WorkflowSet
     isNanoBanana3ExtremeAspectRatio(renderRatio) ||
     isNanoBanana3ExtremeAspectRatio(adjustRatio) ||
     workflow.generateAspectRatio !== 'default' ||
-    workflow.generateSearchGrounding;
+    workflow.generateSearchGrounding ||
+    workflow.sceneComposeSearchGrounding ||
+    workflow.masterplanSearchGrounding;
   if (!needsChange) return workflow;
   return {
     ...workflow,
@@ -1286,6 +1292,8 @@ const withoutNanoBanana3OnlySettings = (workflow: WorkflowSettings): WorkflowSet
       : workflow.visualAdjust,
     generateAspectRatio: 'default',
     generateSearchGrounding: false,
+    sceneComposeSearchGrounding: false,
+    masterplanSearchGrounding: false,
   };
 };
 

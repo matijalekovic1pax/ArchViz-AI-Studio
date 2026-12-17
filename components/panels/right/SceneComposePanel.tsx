@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid';
 import { useTranslation } from 'react-i18next';
 import { Crosshair, MapPin, Trash2, Upload, X } from 'lucide-react';
 import { useAppStore } from '../../../store';
+import { Toggle } from '../../ui/Toggle';
 import { cn } from '../../../lib/utils';
 import { getSceneComposeMarkerColor } from '../../../lib/sceneComposePlacement';
 
@@ -178,6 +179,19 @@ export const SceneComposePanel: React.FC = () => {
             />
           )}
           {t('sceneCompose.insertions.placementArmedNamed', { label: activePlacementLabel })}
+        </div>
+      )}
+
+      {state.imageGenerationModel === 'nano-banana' && (
+        <div className="space-y-1 rounded-lg border border-border bg-surface-sunken/50 p-3">
+          <Toggle
+            label="Search the web"
+            checked={state.workflow.sceneComposeSearchGrounding}
+            onChange={(value) => dispatch({ type: 'UPDATE_WORKFLOW', payload: { sceneComposeSearchGrounding: value } })}
+          />
+          <p className="text-[10px] leading-relaxed text-foreground-muted">
+            Look up real products by name, e.g. 'Vitra Eames lounge chair', so they render accurately.
+          </p>
         </div>
       )}
 

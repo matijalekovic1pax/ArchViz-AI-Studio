@@ -3591,8 +3591,13 @@ export function useGeneration(): UseGenerationReturn {
             ? { quality: generationConfig.imageConfig?.imageSize === '4K' ? 'xhigh' : 'high' }
             : undefined,
         onProgress: updateImagePipelineProgress,
-        // Generate only: Nano Banana 3 grounds the image in Google Search.
-        ...(state.mode === 'generate-text' && effectiveImageGenerationModel === 'nano-banana' && state.workflow.generateSearchGrounding
+        // Nano Banana 3 grounds the image in Google Search (Generate, Scene
+        // Compose and Masterplan each have their own switch).
+        ...(effectiveImageGenerationModel === 'nano-banana' && (
+          (state.mode === 'generate-text' && state.workflow.generateSearchGrounding) ||
+          (state.mode === 'scene-compose' && state.workflow.sceneComposeSearchGrounding) ||
+          (state.mode === 'masterplan' && state.workflow.masterplanSearchGrounding)
+        )
           ? { googleSearch: true }
           : {}),
       };
@@ -5592,6 +5597,31 @@ export function useGeneration(): UseGenerationReturn {
           dispatch({ type: 'ADD_HISTORY', payload: { id: nanoid(), timestamp: Date.now(), thumbnail: url, prompt: options.prompt ?? state.prompt, mode: 'generate-text' } });
         }
         dispatch({ type: 'SET_ACTIVE_BOTTOM_TAB', payload: 'history' });
+      }
+
+      // Scene Compose and Masterplan: tell the user what Search did.
+      if (
+        effectiveImageGenerationModel === 'nano-banana' && (
+          (state.mode === 'scene-compose' && state.workflow.sceneComposeSearchGrounding) ||
+          (state.mode === 'masterplan' && state.workflow.masterplanSearchGrounding)
+        )
+      ) {
+        if (result.groundingSkipped) {
+          dispatch({
+            type: 'SET_APP_ALERT',
+            payload: { id: nanoid(), tone: 'warning', message: 'Search the web was not available, so the image was made without it.' },
+          });
+        } else if (result.sources?.length) {
+          const titles = result.sources
+            .slice(0, 3)
+            .map((source) => source.title?.trim() || source.uri)
+            .filter(Boolean)
+            .join(', ');
+          dispatch({
+            type: 'SET_APP_ALERT',
+            payload: { id: nanoid(), tone: 'info', message: `Looked up: ${titles}${result.sources.length > 3 ? ` and ${result.sources.length - 3} more` : ''}.` },
+          });
+        }
       }
 
       // Process result

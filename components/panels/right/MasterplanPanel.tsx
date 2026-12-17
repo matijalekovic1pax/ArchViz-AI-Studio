@@ -175,6 +175,18 @@ export const MasterplanPanel = () => {
 
   return (
     <div className="space-y-6">
+      {state.imageGenerationModel === 'nano-banana' && (
+        <div className="space-y-1 rounded-lg border border-border bg-surface-sunken/50 p-3">
+          <Toggle
+            label="Search the web"
+            checked={wf.masterplanSearchGrounding}
+            onChange={(value) => updateWf({ masterplanSearchGrounding: value })}
+          />
+          <p className="text-[10px] leading-relaxed text-foreground-muted">
+            Look up the real site and its surroundings from the location you give.
+          </p>
+        </div>
+      )}
       <Accordion
         items={[
           {

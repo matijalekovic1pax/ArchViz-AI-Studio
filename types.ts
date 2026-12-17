@@ -999,6 +999,10 @@ export interface WorkflowSettings {
   generateAspectRatio: 'default' | NanoBanana3ExtremeAspectRatio;
   /** Generate: ground the image in Google Search results (Nano Banana 3 only). */
   generateSearchGrounding: boolean;
+  /** Nano Banana 3 only: ground Scene Compose in Google Search. */
+  sceneComposeSearchGrounding: boolean;
+  /** Nano Banana 3 only: ground Masterplan in Google Search. */
+  masterplanSearchGrounding: boolean;
 
   // 12. Video Studio
   videoState: VideoState;
