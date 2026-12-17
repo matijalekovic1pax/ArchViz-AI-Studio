@@ -185,6 +185,19 @@ export const SceneComposePanel: React.FC = () => {
       {state.imageGenerationModel === 'nano-banana' && (
         <div className="space-y-1 rounded-lg border border-border bg-surface-sunken/50 p-3">
           <Toggle
+            label="Cut out references"
+            checked={state.workflow.sceneComposeAutoCutout}
+            onChange={(value) => dispatch({ type: 'UPDATE_WORKFLOW', payload: { sceneComposeAutoCutout: value } })}
+          />
+          <p className="text-[10px] leading-relaxed text-foreground-muted">
+            Removes each reference photo's background before placing it, so it doesn't leak into the scene. One extra quick request per reference.
+          </p>
+        </div>
+      )}
+
+      {state.imageGenerationModel === 'nano-banana' && (
+        <div className="space-y-1 rounded-lg border border-border bg-surface-sunken/50 p-3">
+          <Toggle
             label="Search the web"
             checked={state.workflow.sceneComposeSearchGrounding}
             onChange={(value) => dispatch({ type: 'UPDATE_WORKFLOW', payload: { sceneComposeSearchGrounding: value } })}

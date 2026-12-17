@@ -386,6 +386,36 @@ const normalizeGatewayImageEditReference = async (
   };
 };
 
+/** Scene Compose cut-outs by source image and label, newest last. */
+const SCENE_CUTOUT_CACHE_LIMIT = 30;
+const sceneCutoutCache = new Map<string, string>();
+const rememberSceneCutout = (key: string, dataUrl: string) => {
+  sceneCutoutCache.delete(key);
+  sceneCutoutCache.set(key, dataUrl);
+  while (sceneCutoutCache.size > SCENE_CUTOUT_CACHE_LIMIT) {
+    const oldest = sceneCutoutCache.keys().next().value;
+    if (oldest === undefined) break;
+    sceneCutoutCache.delete(oldest);
+  }
+};
+
+/** True when a cut-out kept a visible subject, not a blank transparent frame. */
+const cutoutHasSubject = async (dataUrl: string): Promise<boolean> => {
+  const img = await loadCanvasImage(dataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return true;
+  ctx.drawImage(img, 0, 0, 64, 64);
+  const data = ctx.getImageData(0, 0, 64, 64).data;
+  let visible = 0;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] > 16) visible += 1;
+  }
+  return visible / (64 * 64) >= 0.01;
+};
+
 const pickFinalImage = (images?: GeneratedImage[]): GeneratedImage | null => {
   if (!images || images.length === 0) return null;
   return images[images.length - 1];
@@ -5293,8 +5323,57 @@ export function useGeneration(): UseGenerationReturn {
           throw new Error('No source image available for scene composition.');
         }
 
-        const sceneReferenceImages = sceneInsertionReferences
-          .map((reference) => dataUrlToImageData(reference.image))
+        // Nano Banana 3: lift each reference out of its photo first, so its
+        // background does not leak into the scene. Any that fail keep the
+        // original; results are cached so a re-run does not cut again.
+        let referenceDataUrls = sceneInsertionReferences.map((reference) => reference.image);
+        if (effectiveImageGenerationModel === 'nano-banana' && state.workflow.sceneComposeAutoCutout) {
+          updateGenerationStage('aiLayer');
+          updateProgress(12);
+          let cutDone = 0;
+          const cutouts = await Promise.allSettled(sceneInsertionReferences.map(async (reference) => {
+            const label = reference.caption.trim() || 'the main object';
+            const cacheKey = `${label}\n${reference.image}`;
+            const cached = sceneCutoutCache.get(cacheKey);
+            if (cached) return cached;
+            const original = dataUrlToImageData(reference.image);
+            if (!original) throw new Error('unreadable reference');
+            const cut = await service.extractImageLayers({
+              image: original,
+              operation: 'cutout',
+              objects: [label],
+              abortSignal,
+            });
+            const cutImage = pickFinalImage(cut.images.filter((image) => image.mimeType.startsWith('image/') && image.mimeType !== 'image/svg+xml'));
+            if (!cutImage || !(await cutoutHasSubject(cutImage.dataUrl))) throw new Error('empty cut-out');
+            rememberSceneCutout(cacheKey, cutImage.dataUrl);
+            return cutImage.dataUrl;
+          }).map((task) => task.finally(() => {
+            cutDone += 1;
+            updateProgress(12 + Math.round((cutDone / sceneInsertionReferences.length) * 6));
+          })));
+          if (abortSignal.aborted) {
+            throw new DOMException('Request aborted', 'AbortError');
+          }
+          referenceDataUrls = cutouts.map((outcome, index) =>
+            outcome.status === 'fulfilled' ? outcome.value : sceneInsertionReferences[index].image
+          );
+          const failedCutouts = cutouts.filter((outcome) => outcome.status === 'rejected').length;
+          if (failedCutouts > 0) {
+            dispatch({
+              type: 'SET_APP_ALERT',
+              payload: {
+                id: nanoid(),
+                tone: 'warning',
+                message: `Could not cut out ${failedCutouts} of ${cutouts.length} references, so the originals were used.`,
+              },
+            });
+          }
+          updateGenerationStage('generation');
+        }
+
+        const sceneReferenceImages = referenceDataUrls
+          .map((dataUrl) => dataUrlToImageData(dataUrl))
           .filter((image): image is ImageData => Boolean(image));
         if (effectiveImageGenerationModel === 'nano-banana' && sceneReferenceImages.length > 12) {
           throw new Error(`Nano Banana 3 accepts up to 12 insertion references here (the scene and its placement guide use the other 2 of its 14 image slots). Remove ${sceneReferenceImages.length - 12} or switch to ChatGPT Images.`);

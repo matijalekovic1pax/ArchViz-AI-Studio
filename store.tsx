@@ -200,6 +200,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   generateAspectRatio: workflow.generateAspectRatio ?? 'default',
   generateSearchGrounding: workflow.generateSearchGrounding ?? false,
   sceneComposeSearchGrounding: workflow.sceneComposeSearchGrounding ?? false,
+  sceneComposeAutoCutout: workflow.sceneComposeAutoCutout ?? true,
   masterplanSearchGrounding: workflow.masterplanSearchGrounding ?? false,
   visualMaskPrecision: workflow.visualMaskPrecision === 'exact' || workflow.visualMaskPrecision === 'blend'
     ? workflow.visualMaskPrecision
@@ -1050,6 +1051,7 @@ const initialWorkflow: WorkflowSettings = {
   generateAspectRatio: 'default',
   generateSearchGrounding: false,
   sceneComposeSearchGrounding: false,
+  sceneComposeAutoCutout: true,
   masterplanSearchGrounding: false,
 
   // 12. Video Studio

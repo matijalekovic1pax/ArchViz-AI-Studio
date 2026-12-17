@@ -1001,6 +1001,8 @@ export interface WorkflowSettings {
   generateSearchGrounding: boolean;
   /** Nano Banana 3 only: ground Scene Compose in Google Search. */
   sceneComposeSearchGrounding: boolean;
+  /** Nano Banana 3 only: cut each Scene Compose reference out of its background first. */
+  sceneComposeAutoCutout: boolean;
   /** Nano Banana 3 only: ground Masterplan in Google Search. */
   masterplanSearchGrounding: boolean;
 
