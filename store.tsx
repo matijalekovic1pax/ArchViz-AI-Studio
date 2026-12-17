@@ -197,6 +197,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
   upscaleEngine: workflow.upscaleEngine === 'enhance' ? 'enhance' : 'native',
   layers: { ...DEFAULT_LAYER_EXTRACTION_SETTINGS, ...(workflow.layers || {}) },
   imgToCadVector: workflow.imgToCadVector ?? null,
+  multiAngleConsistency: workflow.multiAngleConsistency ?? true,
   styleReferenceExtras: Array.isArray(workflow.styleReferenceExtras) ? workflow.styleReferenceExtras.slice(0, 3) : [],
   generateAspectRatio: workflow.generateAspectRatio ?? 'default',
   generateSearchGrounding: workflow.generateSearchGrounding ?? false,
@@ -1035,6 +1036,7 @@ const initialWorkflow: WorkflowSettings = {
   multiAngleAzimuthRange: [0, 360],
   multiAngleElevationRange: [10, 10],
   multiAngleLockConsistency: true,
+  multiAngleConsistency: true,
   multiAngleAngles: [],
   multiAngleOutputs: [],
 

@@ -279,6 +279,18 @@ export const MultiAnglePanel = () => {
             onChange={(value) => updateWf({ multiAngleLockConsistency: value })}
           />
         </div>
+        {state.imageGenerationModel === 'nano-banana' && (
+          <div className="mt-3">
+            <Toggle
+              label="Keep views consistent"
+              checked={wf.multiAngleConsistency}
+              onChange={(value) => updateWf({ multiAngleConsistency: value })}
+            />
+            <p className="mt-1 text-[10px] text-foreground-muted">
+              Uses the first view as a reference for the others. Slightly slower.
+            </p>
+          </div>
+        )}
       </div>
 
       {wf.multiAngleDistribution === 'manual' && (

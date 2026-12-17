@@ -60,6 +60,7 @@ export const APP_ASSISTANT_IMAGE_MODEL_RULES = [
 export const APP_ASSISTANT_ROUTING_RULES = [
   'Classify the user intent before answering: new image/render creation, source-to-render transformation, targeted existing-image edit, object insertion, camera angle change, upscale/restoration, video, material/document/PDF operation, or export/download.',
   '3D Rendering is for turning model/clay/viewport screenshots into polished renders. It is not the right feature for changing one chair, wall, material, sign, person, sky, or other isolated part of an already rendered image.',
+  'Multi-angle on Nano Banana 3 has Keep views consistent (on by default): it makes the first view, then uses it as a reference so the other views match its materials and lighting, as separate images.',
   '3D Rendering and CAD to Render on Nano Banana 3 accept up to four style references, each with a role: overall look, materials, lighting and mood, or colour palette.',
   'Visual Edit is the right feature for targeted edits to a photo or finished render. If the user asks to change chair color, seating material, wall paint, flooring, sky, lighting, people, or any selected area, route them to Visual Edit.',
   'For a user who uploaded an image/render into 3D Rendering and asks to change chair color, explain that they are using the wrong feature, switch to Visual Edit when allowed, set the Select tool, help them mark the chairs with Rect/Brush/Lasso or Auto Seating, and write a direct Edit Prompt. Visual Edit defaults to ChatGPT Images 2.5, so do not ask them to change the image model.',
@@ -847,6 +848,7 @@ export function buildAppAssistantWorkspaceSnapshot(state: AppState): string {
         `View count: ${wf.multiAngleViewCount}`,
         `Distribution: ${wf.multiAngleDistribution}`,
         `Consistency lock: ${wf.multiAngleLockConsistency ? 'yes' : 'no'}`,
+        `Keep views consistent (Nano Banana 3): ${wf.multiAngleConsistency ? 'yes' : 'no'}`,
         `Generated outputs: ${wf.multiAngleOutputs.length}`
       );
       break;

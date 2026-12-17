@@ -982,6 +982,8 @@ export interface WorkflowSettings {
   multiAngleAzimuthRange: [number, number];
   multiAngleElevationRange: [number, number];
   multiAngleLockConsistency: boolean;
+  // Nano Banana 3 only: make the first view, then use it as a reference for the rest.
+  multiAngleConsistency: boolean;
   multiAngleAngles: { id: string; azimuth: number; elevation: number }[];
   multiAngleOutputs: { id: string; name: string; url: string }[];
 

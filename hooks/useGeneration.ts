@@ -4205,166 +4205,276 @@ export function useGeneration(): UseGenerationReturn {
           angleDescriptions.push(`Panel ${i + 1} (${viewName}): ${cameraTransform}`);
         }
 
-        // Determine optimal grid layout for various view counts
-        let gridRows = 1;
-        let gridCols = count;
+        // Nano Banana 3: make the first view alone, then use it as a reference
+        // for every other view so materials, colours and lighting stay put.
+        const useConsistentViews =
+          effectiveImageGenerationModel === 'nano-banana' &&
+          wf.multiAngleConsistency &&
+          count > 1 &&
+          images.length > 0;
 
-        if (count === 1) {
-          gridRows = 1;
-          gridCols = 1;
-        } else if (count === 2) {
-          gridRows = 1;
-          gridCols = 2;
-        } else if (count === 3) {
-          gridRows = 1;
-          gridCols = 3;
-        } else if (count === 4) {
-          gridRows = 2;
-          gridCols = 2;
-        } else if (count === 5) {
-          gridRows = 2;
-          gridCols = 3; // 2x3 grid with one empty slot
-        } else if (count === 6) {
-          gridRows = 2;
-          gridCols = 3;
-        } else if (count === 7) {
-          gridRows = 2;
-          gridCols = 4; // 2x4 grid with one empty slot
-        } else if (count === 8) {
-          gridRows = 2;
-          gridCols = 4;
-        } else if (count === 9) {
-          gridRows = 3;
-          gridCols = 3;
-        } else if (count === 10) {
-          gridRows = 2;
-          gridCols = 5;
-        } else if (count === 12) {
-          gridRows = 3;
-          gridCols = 4;
+        if (useConsistentViews) {
+          const MATCH_FIRST_VIEW =
+            'Match the materials, colours, lighting, furniture and details of the attached reference view exactly; only the camera angle changes.';
+          const buildViewPrompt = (index: number, referenceView: boolean) => [
+            'Using the first attached image as the absolute geometric reference, generate one photorealistic architectural view of this building from a new camera position.',
+            `${angleDescriptions[index].replace(/^Panel \d+ /, 'Camera ')}.`,
+            'Keep the internal proportions, textures and material properties 100% consistent. Use a fixed global light source so shadows follow the camera. Do not add text, labels or annotations.',
+            referenceView ? `The last attached image is the first finished view. ${MATCH_FIRST_VIEW}` : '',
+            fullPrompt ? `Additional requirements: ${fullPrompt}` : '',
+          ].filter((part) => part.trim()).join(' ');
+          const viewGenerationConfig: GenerationConfig = {
+            ...generationConfig,
+            abortSignal,
+            onProgress: updateImagePipelineProgress,
+          };
+          const generateView = async (index: number, firstView: GeneratedImage | null) => {
+            const viewImages = firstView
+              ? [...images, { base64: firstView.base64, mimeType: firstView.mimeType } as ImageData]
+              : images;
+            const viewPrompt = buildViewPrompt(index, Boolean(firstView));
+            const viewResult = await runImageGeneration(
+              `multi-angle view ${index + 1}`,
+              viewPrompt,
+              viewImages,
+              (promptForAttempt) => service.generateImages({
+                prompt: promptForAttempt,
+                images: viewImages,
+                imageGenerationModel: effectiveImageGenerationModel,
+                generationConfig: viewGenerationConfig,
+                promptOptimized: true,
+                skipPromptOptimization: true,
+              } as any),
+              viewPrompt
+            );
+            const viewImage = pickFinalImage(viewResult.images);
+            if (!viewImage) throw new Error(`No image generated for view ${index + 1}`);
+            return { viewImage, viewPrompt, optimizedPrompt: viewResult.optimizedPrompt };
+          };
+
+          const first = await generateView(0, null);
+          updateProgress(40);
+          const rest = await Promise.allSettled(
+            angleViews.slice(1).map((_, offset) => generateView(offset + 1, first.viewImage))
+          );
+          if (abortSignal.aborted) {
+            throw new DOMException('Request aborted', 'AbortError');
+          }
+          const finished = [
+            { index: 0, ...first },
+            ...rest.flatMap((entry, offset) =>
+              entry.status === 'fulfilled' ? [{ index: offset + 1, ...entry.value }] : []
+            ),
+          ];
+          const failedCount = rest.length - (finished.length - 1);
+          if (failedCount > 0) {
+            dispatch({
+              type: 'SET_APP_ALERT',
+              payload: {
+                id: nanoid(),
+                tone: 'error',
+                message: `${failedCount} of ${count} views could not be made. The others are ready.`,
+              },
+            });
+          }
+          updateProgress(80);
+
+          for (const item of finished) {
+            outputs.push({
+              id: nanoid(),
+              name: `View ${item.index + 1} of ${count}`,
+              url: item.viewImage.dataUrl,
+            });
+            imagesOut.push({
+              base64: item.viewImage.base64,
+              mimeType: item.viewImage.mimeType,
+              dataUrl: item.viewImage.dataUrl,
+            });
+            dispatch({
+              type: 'ADD_HISTORY',
+              payload: {
+                id: nanoid(),
+                timestamp: Date.now(),
+                thumbnail: item.viewImage.dataUrl,
+                prompt: item.viewPrompt,
+                modelPrompt: item.optimizedPrompt,
+                attachments: attachmentUrls,
+                mode: state.mode,
+                settings: {
+                  kind: 'multi-angle',
+                  viewIndex: item.index + 1,
+                  viewCount: count,
+                },
+              },
+            });
+          }
+
+          updateProgress(90);
+          dispatch({ type: 'UPDATE_WORKFLOW', payload: { multiAngleOutputs: outputs } });
+          result = { text: null, images: imagesOut };
+          multiAngleHistoryHandled = true;
         } else {
-          // For other counts, create a 2-row layout
-          gridRows = 2;
-          gridCols = Math.ceil(count / 2);
-        }
+          // Determine optimal grid layout for various view counts
+          let gridRows = 1;
+          let gridCols = count;
 
-        // Map panel numbers to letters
-        const panelLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
-
-        // Build frame descriptions with letters
-        const frameDescriptions: string[] = [];
-        for (let i = 0; i < angleViews.length; i++) {
-          const view = angleViews[i];
-          const azimuth = normalizeAzimuth(view.azimuth);
-          const elevation = view.elevation;
-          const letter = panelLetters[i] || `${i + 1}`;
-
-          let frameDesc = '';
-          if (azimuth === 0 && elevation === 0) {
-            frameDesc = `Frame ${letter} (Front): The original view for reference.`;
-          } else if (azimuth === 90 && elevation === 0) {
-            frameDesc = `Frame ${letter} (Profile): A 90-degree rotation around the Y-axis to show the right side.`;
-          } else if (azimuth === 180 && elevation === 0) {
-            frameDesc = `Frame ${letter} (Rear): A 180-degree rotation around the Y-axis to show the back.`;
-          } else if (azimuth === 270 && elevation === 0) {
-            frameDesc = `Frame ${letter} (Left Profile): A 270-degree rotation around the Y-axis to show the left side.`;
+          if (count === 1) {
+            gridRows = 1;
+            gridCols = 1;
+          } else if (count === 2) {
+            gridRows = 1;
+            gridCols = 2;
+          } else if (count === 3) {
+            gridRows = 1;
+            gridCols = 3;
+          } else if (count === 4) {
+            gridRows = 2;
+            gridCols = 2;
+          } else if (count === 5) {
+            gridRows = 2;
+            gridCols = 3; // 2x3 grid with one empty slot
+          } else if (count === 6) {
+            gridRows = 2;
+            gridCols = 3;
+          } else if (count === 7) {
+            gridRows = 2;
+            gridCols = 4; // 2x4 grid with one empty slot
+          } else if (count === 8) {
+            gridRows = 2;
+            gridCols = 4;
+          } else if (count === 9) {
+            gridRows = 3;
+            gridCols = 3;
+          } else if (count === 10) {
+            gridRows = 2;
+            gridCols = 5;
+          } else if (count === 12) {
+            gridRows = 3;
+            gridCols = 4;
           } else {
-            let rotationDesc = `A ${azimuth}-degree rotation around the Y-axis`;
-            if (elevation !== 0) {
-              rotationDesc += ` and a ${Math.abs(elevation)}-degree tilt ${elevation > 0 ? 'down' : 'up'} on the X-axis`;
-            }
-            frameDesc = `Frame ${letter}: ${rotationDesc}.`;
+            // For other counts, create a 2-row layout
+            gridRows = 2;
+            gridCols = Math.ceil(count / 2);
           }
-          frameDescriptions.push(frameDesc);
-        }
 
-        // Build the grid prompt using the exact structure that works
-        const gridPrompt = [
-          `Act as a 3D camera operator. Using the attached image as the absolute geometric reference, generate a multi-angle orthographic study of this building. Keep the internal proportions, textures, and material properties 100% consistent.`,
-          ``,
-          `Render a ${gridRows}x${gridCols} grid showing the following specific camera transformations:`,
-          ``,
-          ...frameDescriptions,
-          ``,
-          `Do not add text labels, letters, markings, or panel IDs such as A, B, or C. Generate clean panels without annotations.`,
-          ``,
-          `Lighting Instruction: Maintain a fixed global light source so that shadows shift realistically as the camera moves around the building. No hallucinations or added features.`,
-          ``,
-          fullPrompt ? `Additional requirements: ${fullPrompt}` : '',
-        ].filter(p => p.trim()).join(' ');
-        const gridPromptForModel = adaptImagePromptForModel(state, gridPrompt, {
-          hasSourceImage: images.length > 0,
-          hasReferenceImages: false,
-          promptKind: 'grid'
-        });
+          // Map panel numbers to letters
+          const panelLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 
-        updateProgress(10);
+          // Build frame descriptions with letters
+          const frameDescriptions: string[] = [];
+          for (let i = 0; i < angleViews.length; i++) {
+            const view = angleViews[i];
+            const azimuth = normalizeAzimuth(view.azimuth);
+            const elevation = view.elevation;
+            const letter = panelLetters[i] || `${i + 1}`;
 
-        // Use the global generation config (respects user's resolution choice)
-        const gridGenerationConfig: GenerationConfig = {
-          ...generationConfig,
-          abortSignal,
-          onProgress: updateImagePipelineProgress
-        };
+            let frameDesc = '';
+            if (azimuth === 0 && elevation === 0) {
+              frameDesc = `Frame ${letter} (Front): The original view for reference.`;
+            } else if (azimuth === 90 && elevation === 0) {
+              frameDesc = `Frame ${letter} (Profile): A 90-degree rotation around the Y-axis to show the right side.`;
+            } else if (azimuth === 180 && elevation === 0) {
+              frameDesc = `Frame ${letter} (Rear): A 180-degree rotation around the Y-axis to show the back.`;
+            } else if (azimuth === 270 && elevation === 0) {
+              frameDesc = `Frame ${letter} (Left Profile): A 270-degree rotation around the Y-axis to show the left side.`;
+            } else {
+              let rotationDesc = `A ${azimuth}-degree rotation around the Y-axis`;
+              if (elevation !== 0) {
+                rotationDesc += ` and a ${Math.abs(elevation)}-degree tilt ${elevation > 0 ? 'down' : 'up'} on the X-axis`;
+              }
+              frameDesc = `Frame ${letter}: ${rotationDesc}.`;
+            }
+            frameDescriptions.push(frameDesc);
+          }
 
-        // Generate the grid image
-        const gridResult = await runImageGeneration(
-          'multi-angle grid',
-          gridPromptForModel,
-          images.length > 0 ? images : undefined,
-          (promptForAttempt, promptAlreadyOptimized) => service.generateImages({
-            prompt: promptForAttempt,
-            images: images.length > 0 ? images : undefined,
-            imageGenerationModel: effectiveImageGenerationModel,
-            generationConfig: gridGenerationConfig,
-            ...(promptAlreadyOptimized ? { promptOptimized: true, skipPromptOptimization: true } : {})
-          } as any),
-          gridPromptForModel
-        );
+          // Build the grid prompt using the exact structure that works
+          const gridPrompt = [
+            `Act as a 3D camera operator. Using the attached image as the absolute geometric reference, generate a multi-angle orthographic study of this building. Keep the internal proportions, textures, and material properties 100% consistent.`,
+            ``,
+            `Render a ${gridRows}x${gridCols} grid showing the following specific camera transformations:`,
+            ``,
+            ...frameDescriptions,
+            ``,
+            `Do not add text labels, letters, markings, or panel IDs such as A, B, or C. Generate clean panels without annotations.`,
+            ``,
+            `Lighting Instruction: Maintain a fixed global light source so that shadows shift realistically as the camera moves around the building. No hallucinations or added features.`,
+            ``,
+            fullPrompt ? `Additional requirements: ${fullPrompt}` : '',
+          ].filter(p => p.trim()).join(' ');
+          const gridPromptForModel = adaptImagePromptForModel(state, gridPrompt, {
+            hasSourceImage: images.length > 0,
+            hasReferenceImages: false,
+            promptKind: 'grid'
+          });
 
-        const gridImage = pickFinalImage(gridResult.images);
-        if (!gridImage) {
-          throw new Error('No grid image generated');
-        }
+          updateProgress(10);
 
-        updateProgress(70);
+          // Use the global generation config (respects user's resolution choice)
+          const gridGenerationConfig: GenerationConfig = {
+            ...generationConfig,
+            abortSignal,
+            onProgress: updateImagePipelineProgress
+          };
 
-        // TODO: Split the grid into individual panels
-        // For now, just store the full grid
-        outputs.push({
-          id: nanoid(),
-          name: `Multi-angle Grid (${count} views)`,
-          url: gridImage.dataUrl
-        });
+          // Generate the grid image
+          const gridResult = await runImageGeneration(
+            'multi-angle grid',
+            gridPromptForModel,
+            images.length > 0 ? images : undefined,
+            (promptForAttempt, promptAlreadyOptimized) => service.generateImages({
+              prompt: promptForAttempt,
+              images: images.length > 0 ? images : undefined,
+              imageGenerationModel: effectiveImageGenerationModel,
+              generationConfig: gridGenerationConfig,
+              ...(promptAlreadyOptimized ? { promptOptimized: true, skipPromptOptimization: true } : {})
+            } as any),
+            gridPromptForModel
+          );
 
-        imagesOut.push({
-          base64: gridImage.base64,
-          mimeType: gridImage.mimeType,
-          dataUrl: gridImage.dataUrl
-        });
+          const gridImage = pickFinalImage(gridResult.images);
+          if (!gridImage) {
+            throw new Error('No grid image generated');
+          }
 
-        dispatch({
-          type: 'ADD_HISTORY',
-          payload: {
+          updateProgress(70);
+
+          // TODO: Split the grid into individual panels
+          // For now, just store the full grid
+          outputs.push({
             id: nanoid(),
-            timestamp: Date.now(),
-            thumbnail: gridImage.dataUrl,
-            prompt: gridPromptForModel,
-            modelPrompt: gridResult.optimizedPrompt,
-            attachments: attachmentUrls,
-            mode: state.mode,
-            settings: {
-              kind: 'multi-angle',
-              gridLayout: `${gridRows}x${gridCols}`
+            name: `Multi-angle Grid (${count} views)`,
+            url: gridImage.dataUrl
+          });
+
+          imagesOut.push({
+            base64: gridImage.base64,
+            mimeType: gridImage.mimeType,
+            dataUrl: gridImage.dataUrl
+          });
+
+          dispatch({
+            type: 'ADD_HISTORY',
+            payload: {
+              id: nanoid(),
+              timestamp: Date.now(),
+              thumbnail: gridImage.dataUrl,
+              prompt: gridPromptForModel,
+              modelPrompt: gridResult.optimizedPrompt,
+              attachments: attachmentUrls,
+              mode: state.mode,
+              settings: {
+                kind: 'multi-angle',
+                gridLayout: `${gridRows}x${gridCols}`
+              }
             }
-          }
-        });
+          });
 
-        updateProgress(90);
+          updateProgress(90);
 
-        dispatch({ type: 'UPDATE_WORKFLOW', payload: { multiAngleOutputs: outputs } });
-        result = { text: null, images: imagesOut };
-        multiAngleHistoryHandled = true;
+          dispatch({ type: 'UPDATE_WORKFLOW', payload: { multiAngleOutputs: outputs } });
+          result = { text: null, images: imagesOut };
+          multiAngleHistoryHandled = true;
+        }
       } else if (isUpscaleMode) {
         updateProgress(10);
         const wf = state.workflow;
