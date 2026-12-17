@@ -48,6 +48,7 @@ import { isConvertApiConfigured } from '../services/convertApiService';
 import { initializeILoveApi, isILoveApiConfigured } from '../services/iLoveApiService';
 import { compressPdfBatch } from '../lib/pdfCompression';
 import { getMaterialById } from '../lib/materialCatalog';
+import { buildMaterialQueuePrompt } from '../lib/visualMaterialQueue';
 import {
   applyVisualPostProduction,
   normalizeGeneratedImagesAspectRatio
@@ -4804,7 +4805,7 @@ export function useGeneration(): UseGenerationReturn {
           prompt: string,
           precision: 'exact' | 'blend',
           label: string,
-          options: { skipPromptOptimization?: boolean } = {}
+          options: { skipPromptOptimization?: boolean; referenceImages?: GatewayImageEditReference[] } = {}
         ): Promise<GeneratedImage> => {
           const snapshot = await renderVisualSelectionSnapshot(baseUrl, shapes);
           if (!snapshot || !hasUsableVisualSelection(shapes)) {
@@ -4833,7 +4834,7 @@ export function useGeneration(): UseGenerationReturn {
               sourceImage,
               maskImage: editableMask,
               maskMode: precision === 'exact' ? 'strict' : 'guided',
-              referenceImages,
+              referenceImages: options.referenceImages ?? referenceImages,
               prompt: promptForAttempt,
               editType: 'inpaint',
               skipPromptOptimization: options.skipPromptOptimization,
@@ -4954,6 +4955,68 @@ export function useGeneration(): UseGenerationReturn {
           }
           assertVisualEditSessionCurrent();
           result = { text: null, images: [image] };
+        } else if (activeVisualTool === 'materials') {
+          const queue = state.workflow.visualMaterials.items.filter((item) =>
+            (item.materialId || item.description.trim()) && hasUsableVisualSelection(item.shapes)
+          );
+          if (queue.length === 0) {
+            throw new Error('Add at least one material with a selection.');
+          }
+          let currentUrl = sourceImageUrl;
+          let latest: GeneratedImage | null = null;
+          let completed = 0;
+          // Same approach as Regions: one hard-mask edit per item, each on the
+          // previous full-resolution result. Blend lets a finish reach the
+          // edge of the surface instead of stopping at the selection line.
+          for (let index = 0; index < queue.length; index += 1) {
+            if (abortSignal.aborted) throw new DOMException('Request aborted', 'AbortError');
+            updateGenerationStage('aiLayer');
+            updateProgress(10 + Math.round((index / queue.length) * 80));
+            const item = queue[index];
+            try {
+              const swatch = item.materialId ? getMaterialById(item.materialId) : null;
+              const swatchImage = swatch
+                ? await normalizeGatewayImageEditReference(
+                    await materialPreviewToImageData(swatch.referenceUrl || swatch.previewUrl, swatch.fallbackPreviewUrl)
+                  )
+                : null;
+              latest = await runMaskedEdit(
+                currentUrl,
+                item.shapes,
+                buildMaterialQueuePrompt(item, Boolean(swatchImage)),
+                'blend',
+                `Material ${index + 1}`,
+                { skipPromptOptimization: true, referenceImages: swatchImage ? [swatchImage] : [] }
+              );
+            } catch (error) {
+              // Keep the materials already paid for and leave the rest queued.
+              if (!latest || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+              const reason = error instanceof Error ? error.message : 'an error';
+              dispatch({
+                type: 'SET_APP_ALERT',
+                payload: {
+                  id: nanoid(),
+                  tone: 'warning',
+                  message: `Applied ${completed} of ${queue.length} materials. Material ${index + 1} failed (${reason}); the remaining materials are still queued.`,
+                },
+              });
+              break;
+            }
+            completed += 1;
+            currentUrl = latest.dataUrl;
+          }
+          assertVisualEditSessionCurrent();
+          const doneIds = new Set(queue.slice(0, completed).map((item) => item.id));
+          afterVisualResultApplied = () => dispatch({
+            type: 'UPDATE_WORKFLOW',
+            payload: {
+              visualMaterials: {
+                ...latestStateRef.current.workflow.visualMaterials,
+                items: latestStateRef.current.workflow.visualMaterials.items.filter((item) => !doneIds.has(item.id)),
+              },
+            },
+          });
+          result = { text: null, images: [latest!] };
         } else {
           const settings = state.workflow.visualRegions;
           const regions = settings.regions.filter((region) => region.prompt.trim() && hasUsableVisualSelection(region.shapes));

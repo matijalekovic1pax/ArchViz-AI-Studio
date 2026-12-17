@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { useAppStore } from '../../../store';
-import { VISUAL_TRANSLATE_LANGUAGES, VISUAL_TRANSLATE_OTHER, type ImageGenerationModel, type VisualSelectionPoint, type VisualSelectionShape } from '../../../types';
+import { VISUAL_MATERIALS_MAX, VISUAL_TRANSLATE_LANGUAGES, VISUAL_TRANSLATE_OTHER, type ImageGenerationModel, type VisualSelectionPoint, type VisualSelectionShape } from '../../../types';
 import { Toggle } from '../../ui/Toggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { SelectionEdgeHelp, SELECTION_EDGE_SUMMARY, type SelectionEdgeOption } from './SelectionEdgeHelp';
@@ -11,6 +11,7 @@ import { nanoid } from 'nanoid';
 import { MATERIAL_CATEGORIES, MATERIAL_SWATCHES, getMaterialById } from '../../../lib/materialCatalog';
 import { getVisualExtendCanvasLayout } from '../../../lib/visualExtend';
 import { hasUsableVisualSelection } from '../../../lib/visualEditPolicy';
+import { getMaterialQueueLabel } from '../../../lib/visualMaterialQueue';
 import {
   Image as ImageIcon,
   Palette,
@@ -1594,6 +1595,8 @@ export const VisualEditPanel = () => {
 
   const [showExamples, setShowExamples] = useState(false);
   const [regionDraft, setRegionDraft] = useState('');
+  const [queueMaterialId, setQueueMaterialId] = useState('');
+  const [queueMaterialText, setQueueMaterialText] = useState('');
   const [materialQuery, setMaterialQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
   const [isMaterialBrowserOpen, setIsMaterialBrowserOpen] = useState(false);
@@ -2844,6 +2847,27 @@ export const VisualEditPanel = () => {
     setRegionDraft('');
   };
 
+  const handleAddQueuedMaterial = () => {
+    const description = queueMaterialText.trim();
+    const materialId = queueMaterialId || null;
+    if ((!materialId && !description) || !hasCurrentSelection) return;
+    if (wf.visualMaterials.items.length >= VISUAL_MATERIALS_MAX) return;
+    updateWf({
+      visualMaterials: {
+        ...wf.visualMaterials,
+        items: [
+          ...wf.visualMaterials.items,
+          { id: nanoid(), label: getMaterialQueueLabel(materialId, description), materialId, description, shapes: wf.visualSelections },
+        ],
+      },
+      visualSelections: [],
+      visualSelectionUndoStack: [...wf.visualSelectionUndoStack, wf.visualSelections],
+      visualSelectionRedoStack: [],
+    });
+    setQueueMaterialId('');
+    setQueueMaterialText('');
+  };
+
   const renderToolOptions = () => {
     switch (activeTool) {
       case 'fill':
@@ -3012,6 +3036,106 @@ export const VisualEditPanel = () => {
             {visualReferenceControls}
           </div>
         );
+      case 'materials': {
+        const queuedMaterials = wf.visualMaterials.items;
+        const queueFull = queuedMaterials.length >= VISUAL_MATERIALS_MAX;
+        return (
+          <div className="space-y-4 animate-fade-in">
+            <SectionDesc>
+              Queue several materials, each on its own selection. They are applied in order, one Nano Banana 3 edit per material.
+            </SectionDesc>
+            {renderSelectionDrawControls(false)}
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground block">Material for this selection</label>
+              <select
+                value={queueMaterialId}
+                onChange={(event) => setQueueMaterialId(event.target.value)}
+                className="w-full h-8 bg-surface-elevated border border-border rounded text-xs px-2 focus:outline-none focus:border-accent"
+              >
+                <option value="">Choose from the catalog</option>
+                {MATERIAL_CATEGORIES.filter((category) => category !== 'All').map((category) => (
+                  <optgroup key={category} label={category}>
+                    {MATERIAL_SWATCHES.filter((material) => material.category === category).map((material) => (
+                      <option key={material.id} value={material.id}>{material.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={queueMaterialText}
+                onChange={(event) => setQueueMaterialText(event.target.value)}
+                placeholder="or describe it, e.g. white oak herringbone"
+                className="w-full h-8 bg-surface-elevated border border-border rounded text-xs px-2 focus:outline-none focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={handleAddQueuedMaterial}
+                disabled={!hasCurrentSelection || (!queueMaterialId && !queueMaterialText.trim()) || queueFull}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-border bg-surface-elevated text-xs font-medium text-foreground transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus size={14} />
+                Add to queue
+              </button>
+              {!hasCurrentSelection && (
+                <p className="text-[10px] text-foreground-muted">Draw a selection on the canvas first.</p>
+              )}
+              {queueFull && (
+                <p className="text-[10px] text-foreground-muted">The queue holds up to {VISUAL_MATERIALS_MAX} materials.</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-foreground">Queued materials</label>
+                {queuedMaterials.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateWf({ visualMaterials: { ...wf.visualMaterials, items: [] } })}
+                    className="text-[10px] text-foreground-muted hover:text-rose-500 transition-colors"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+              {queuedMaterials.length === 0 ? (
+                <p className="rounded-md border border-dashed border-border px-3 py-3 text-[10px] leading-relaxed text-foreground-muted">
+                  Nothing queued yet. Select a surface, pick a material, then add it.
+                </p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {queuedMaterials.map((item, index) => (
+                    <li key={item.id} className="flex items-start gap-2 rounded-md border border-border bg-surface-elevated px-2 py-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[9px] font-bold text-background">
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] leading-snug text-foreground">{item.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateWf({ visualSelections: item.shapes })}
+                        className="shrink-0 text-foreground-muted hover:text-foreground"
+                        title="Show this selection on the canvas"
+                      >
+                        <Eye size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWf({ visualMaterials: { ...wf.visualMaterials, items: queuedMaterials.filter((entry) => entry.id !== item.id) } })}
+                        className="shrink-0 text-foreground-muted hover:text-rose-500"
+                        title="Remove from queue"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="text-[10px] text-foreground-muted">Edges blend so a finish reaches the end of the surface.</p>
+            </div>
+          </div>
+        );
+      }
       case 'translate':
         return (
           <div className="space-y-4 animate-fade-in">
@@ -4861,6 +4985,8 @@ export const VisualEditPanel = () => {
         return 'Regions';
       case 'translate':
         return 'Translate text';
+      case 'materials':
+        return 'Materials';
       default:
         return 'Tool';
     }

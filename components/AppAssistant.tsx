@@ -773,6 +773,9 @@ const getAssistantGenerationReadiness = (
       if (state.workflow.visualAutoSelecting) {
         return { ready: false, message: 'Wait for auto-selection to finish before applying this Visual Edit.' };
       }
+      if (state.workflow.activeTool === 'materials' && state.workflow.visualMaterials.items.length === 0) {
+        return { ready: false, message: 'Add at least one material (a selection plus a material) before applying Materials.' };
+      }
       if (state.workflow.activeTool === 'regions' && state.workflow.visualRegions.regions.length === 0) {
         return { ready: false, message: 'Add at least one region (a selection plus an instruction) before applying Regions.' };
       }

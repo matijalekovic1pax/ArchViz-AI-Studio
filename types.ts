@@ -205,8 +205,8 @@ export type VisualSelectionShape =
   | { id: string; type: 'lasso'; points: VisualSelectionPoint[] };
 
 /** Visual Edit tools that only run on Nano Banana 3's hard-mask editing. */
-export type VisualNanoBanana3Tool = 'fill' | 'regions' | 'translate';
-export const VISUAL_NANO_BANANA_3_TOOLS: readonly VisualNanoBanana3Tool[] = ['fill', 'regions', 'translate'];
+export type VisualNanoBanana3Tool = 'fill' | 'regions' | 'translate' | 'materials';
+export const VISUAL_NANO_BANANA_3_TOOLS: readonly VisualNanoBanana3Tool[] = ['fill', 'regions', 'translate', 'materials'];
 export const isVisualNanoBanana3Tool = (tool: string): tool is VisualNanoBanana3Tool =>
   (VISUAL_NANO_BANANA_3_TOOLS as readonly string[]).includes(tool);
 
@@ -252,6 +252,23 @@ export interface VisualRegion {
 export interface VisualRegionSettings {
   regions: VisualRegion[];
   precision: Exclude<VisualMaskPrecision, 'auto'>;
+}
+
+export const VISUAL_MATERIALS_MAX = 8;
+
+export interface VisualMaterialQueueItem {
+  id: string;
+  /** Short name shown in the queue. */
+  label: string;
+  /** A material from the catalog, if one was picked. */
+  materialId: string | null;
+  /** Free-text description, used alone or together with the catalog material. */
+  description: string;
+  shapes: VisualSelectionShape[];
+}
+
+export interface VisualMaterialsSettings {
+  items: VisualMaterialQueueItem[];
 }
 
 // Render 3D Panel Settings
@@ -569,6 +586,7 @@ export interface WorkflowSettings {
   visualMaskPrecision: VisualMaskPrecision;
   visualFill: VisualFillSettings;
   visualRegions: VisualRegionSettings;
+  visualMaterials: VisualMaterialsSettings;
   visualTranslate: VisualTranslateSettings;
   visualReferenceImage: string | null;
   visualSelection: {

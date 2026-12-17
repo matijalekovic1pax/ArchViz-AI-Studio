@@ -694,7 +694,7 @@ const PATH_DESCRIPTORS: PathDescriptor[] = [
   workflow('mpAnnotations.scaleBar', 'Scale bar', 'boolean', ['masterplan']),
 
   workflow('activeTool', 'Visual Edit tool', 'string', ['visual-edit'], {
-    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people', 'fill', 'regions', 'translate'],
+    values: ['select', 'material', 'lighting', 'object', 'sky', 'remove', 'replace', 'adjust', 'extend', 'background', 'people', 'fill', 'regions', 'translate', 'materials'],
   }),
   workflow('visualPrompt', 'Visual edit prompt', 'string', ['visual-edit']),
   workflow('visualMaskPrecision', 'Selection edge on Nano Banana 3 (auto, exact or blend)', 'string', ['visual-edit'], {

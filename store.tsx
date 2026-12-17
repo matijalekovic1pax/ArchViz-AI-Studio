@@ -209,6 +209,7 @@ const normalizeWorkflow = (workflow: WorkflowSettings): WorkflowSettings => ({
     : 'auto',
   visualFill: { ...DEFAULT_VISUAL_FILL_SETTINGS, ...(workflow.visualFill || {}) },
   visualRegions: { ...DEFAULT_VISUAL_REGION_SETTINGS, ...(workflow.visualRegions || {}) },
+  visualMaterials: { ...DEFAULT_VISUAL_MATERIALS_SETTINGS, ...(workflow.visualMaterials || {}) },
   visualTranslate: { ...DEFAULT_VISUAL_TRANSLATE_SETTINGS, ...(workflow.visualTranslate || {}) },
   // Projects saved before Visual Edit had a model choice were GPT-only.
   visualEditImageGenerationModel: workflow.visualEditImageGenerationModel
@@ -293,6 +294,10 @@ const DEFAULT_VISUAL_TRANSLATE_SETTINGS: WorkflowSettings['visualTranslate'] = {
 const DEFAULT_VISUAL_REGION_SETTINGS: WorkflowSettings['visualRegions'] = {
   regions: [],
   precision: 'exact',
+};
+
+const DEFAULT_VISUAL_MATERIALS_SETTINGS: WorkflowSettings['visualMaterials'] = {
+  items: [],
 };
 
 const DEFAULT_LAYER_EXTRACTION_SETTINGS: WorkflowSettings['layers'] = {
@@ -666,6 +671,7 @@ const initialWorkflow: WorkflowSettings = {
   visualMaskPrecision: 'auto',
   visualFill: DEFAULT_VISUAL_FILL_SETTINGS,
   visualRegions: DEFAULT_VISUAL_REGION_SETTINGS,
+  visualMaterials: DEFAULT_VISUAL_MATERIALS_SETTINGS,
   visualTranslate: DEFAULT_VISUAL_TRANSLATE_SETTINGS,
   visualReferenceImage: null,
   visualSelection: {
