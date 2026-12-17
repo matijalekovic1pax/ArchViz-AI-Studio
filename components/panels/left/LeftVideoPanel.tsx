@@ -129,7 +129,22 @@ const CreateEndFrame: React.FC<{
         initGeminiService();
       }
       const prompt = `Same camera, framing and composition. Change only: ${change.trim()}. Keep every object, its position and its scale.`;
+      // Veo needs both frames the same shape, so ask for the start frame's ratio.
+      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => resolve({ w: 16, h: 9 });
+        img.src = sourceImage;
+      });
+      const ratios = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const;
+      const target = Math.log(dims.w / Math.max(1, dims.h));
+      const aspectRatio = ratios.reduce((best, ratio) => {
+        const [a, b] = ratio.split(':').map(Number);
+        const [c, d] = best.split(':').map(Number);
+        return Math.abs(Math.log(a / b) - target) < Math.abs(Math.log(c / d) - target) ? ratio : best;
+      }, '16:9' as (typeof ratios)[number]);
       const response = await getGeminiService().editImage({
+        generationConfig: { imageConfig: { aspectRatio, imageSize: '2K' } },
         sourceImage: ImageUtils.dataUrlToImageData(sourceImage),
         prompt,
         editType: 'text-edit',
